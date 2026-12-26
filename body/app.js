@@ -20692,8 +20692,8 @@ vec2 grad3(sampler3D t, vec3 q, vec3 c, float f, float amp){ vec3 g = (texture(t
   var MASK = (
     /* glsl */
     `
-uniform float uTop, uBottom, uHalf, uSide, uAlpha; 
-float front(vec3 p){ return p.y + (n3(p*3.1)-.5)*.085 + (n3(p*11.)-.5)*.022; }
+uniform float uTop, uBottom, uHalf, uSide, uAlpha, uRag; 
+float front(vec3 p){ return p.y + ((n3(p*3.1)-.5)*.085 + (n3(p*11.)-.5)*.022)*uRag; }
 float cut(vec3 p){ // distance left before the front reaches this point
   float y = front(p); float d = uTop - y; if(d < 0. || y < uBottom) discard;
   if(uHalf > .5 && p.x*uSide < 0.) discard; return d; }
@@ -21136,7 +21136,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
       this.breathing = true;
       this.shift = [0, 0];
       const one = D.skin.m;
-      const U = this.U = { uLo: { value: new V3(...one.lo) }, uSpan: { value: one.span }, uBreath: { value: 0 }, uExplode: { value: 0 }, uVP: { value: new Matrix4() }, uEye: { value: new V3() }, uKey: { value: new V3(-0.58, 0.5, 0.66).normalize() }, uNoise: { value: noise3(64, "soft") }, uCell: { value: noise3(64, "cell") }, uShadow: { value: null }, uShadowM: { value: new Matrix4() }, uShadowOn: { value: 1 }, uTime: { value: 0 }, uBlink: { value: 0 }, uPxW: { value: 1e-3 }, uDim: { value: 0 }, uPulse: { value: 1 }, uJit: { value: new Vector2() } };
+      const U = this.U = { uLo: { value: new V3(...one.lo) }, uSpan: { value: one.span }, uBreath: { value: 0 }, uRag: { value: 1 }, uExplode: { value: 0 }, uVP: { value: new Matrix4() }, uEye: { value: new V3() }, uKey: { value: new V3(-0.58, 0.5, 0.66).normalize() }, uNoise: { value: noise3(64, "soft") }, uCell: { value: noise3(64, "cell") }, uShadow: { value: null }, uShadowM: { value: new Matrix4() }, uShadowOn: { value: 1 }, uTime: { value: 0 }, uBlink: { value: 0 }, uPxW: { value: 1e-3 }, uDim: { value: 0 }, uPulse: { value: 1 }, uJit: { value: new Vector2() } };
       this.scene = new Scene();
       this.scene.matrixWorldAutoUpdate = false;
       this.casters = [];
@@ -21725,7 +21725,26 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     if (sel && sel[0].layer !== k) choose(null);
     fill();
   }
+  // tapping the head: 0 = off, 1 = close to the head, 2 = the skin has left the head only
+  var head = 0;
+  var HEAD_Y = 1.47;
+  var HEAD_CUT = (HIGH - 1.475) / (HIGH - LOW);
+  var onHead = (h) => h.point[1] > HEAD_Y;
+  function setHead(n) {
+    head = n;
+    $("#lead").textContent = ["", "اضغط على الراس مرة ثانية لتظهر عضلاته.", "عضلات الراس والوجه. اضغط على أي عضلة لتعرف اسمها، أو خارج الجسم للرجوع."][n] || INFO[layer()].text;
+    fill();
+  }
+  function flyHead(dir = null) {
+    v.flyTo([0, 1.6, 0], small() ? 1.2 : 1, dir, reduce ? 1 : 1100);
+  }
+  function leaveHead() {
+    setHead(0);
+    go(0);
+    home();
+  }
   function go(i, ms) {
+    if (head && i !== HEAD_CUT) setHead(0);
     goal = { from: level, to: i, t0: performance.now(), ms: reduce ? 1 : ms || 900 + Math.abs(i - level) * 900 };
   }
   var toLayer = (i) => {
@@ -21736,6 +21755,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     const r = plug.getBoundingClientRect();
     goal = null;
     if (sel) choose(null);
+    if (head) setHead(0);
     setLevel(((e.clientY - r.top) / r.height * 100 - 8) / 84 * 3);
   };
   plug.onpointerdown = (e) => {
@@ -21775,7 +21795,15 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
       h += row(t, s, run);
       T.push([t, s]);
     };
-    if (!q) GROUPS[k].forEach((g) => {
+    if (!q && head === 2) {
+      const seen = /* @__PURE__ */ new Set();
+      for (const p of v.layers.muscle.parts) {
+        const n = title(p);
+        if (!p.count || p.lo[1] < HEAD_Y || seen.has(n)) continue;
+        seen.add(n);
+        put(n, "", () => choose(v.layers.muscle.parts.filter((x) => title(x) === n), { fly: false, hidden: true }));
+      }
+    } else if (!q) GROUPS[k].forEach((g) => {
       const m = members(g, k);
       if (m.length) put(g.ar || cardName(g.card), "", () => choose(m, { g, k, hidden: deep(k, m) }));
     });
@@ -21815,6 +21843,10 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     group = g;
     picked = null;
     iso = !!sel && hidden;
+    if (sel && k && head) {
+      setHead(0);
+      if (k === "skin") go(0);
+    }
     if (k && layer() !== k) {
       const i = LAYERS.indexOf(k);
       go(i);
@@ -21868,7 +21900,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
   }
   $("#back").onclick = () => {
     choose(null);
-    home();
+    head ? flyHead() : home();
   };
   $("#iso").onclick = () => {
     iso = !iso;
@@ -21887,6 +21919,14 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     const h = v.pick(x, y);
     if (!h) {
       if (sel) choose(null);
+      else if (head) leaveHead();
+      return;
+    }
+    if (h.part.layer === "skin" && onHead(h) && !goal && level < 0.05 && !boom && !v.half) {
+      if (sel) choose(null);
+      setHead(head ? 2 : 1);
+      flyHead();
+      if (head === 2) go(HEAD_CUT, 1100);
       return;
     }
     if (h.part.layer === "skin" && PRIVATE.test(h.part.en)) return;
@@ -21919,7 +21959,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
   function shiftView() {
     v.setShift(small() ? 30 : innerWidth > 1180 ? -26 : -40, small() ? innerHeight * (sel ? 0.17 : 0.06) : 44);
   }
-  var act = { front: () => sel ? look2([0, 0.05, 1]) : home([0, 0.04, 1]), back: () => sel ? look2([0, 0.05, -1]) : home([0, 0.04, -1]), spin: () => {
+  var act = { front: () => sel ? look2([0, 0.05, 1]) : head ? flyHead([0, 0.04, 1]) : home([0, 0.04, 1]), back: () => sel ? look2([0, 0.05, -1]) : head ? flyHead([0, 0.04, -1]) : home([0, 0.04, -1]), spin: () => {
     v.spin = !v.spin;
     press("spin", v.spin);
   }, half: () => {
@@ -21969,6 +22009,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     if (e.key === "Escape") {
       if (!$("#src").hidden) $("#srcx").click();
       else if (sel) choose(null);
+      else if (head) leaveHead();
     } else if (/^[1-4]$/.test(e.key)) toLayer(+e.key - 1);
   });
   var picture = (url, key) => new Promise((ok, no) => {
@@ -22030,7 +22071,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
         v.resize();
         drawPlug();
         shiftView();
-        if (!sel) home();
+        if (!sel) head ? flyHead() : home();
       }, 120);
     });
     const tag = $("#tag"), svg = $("#lead2"), line = $("line", svg), dot = $("circle", svg);
@@ -22045,8 +22086,11 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
           level = to;
           v.level = to;
           knob.style.top = stop(to) + "%";
+          if (!goal && keep[0].layer === layer()) setLevel(to);
         } else setLevel(to);
       }
+      const rag = v.U.uRag;
+      rag.value += ((head === 2 ? 0.2 : 1) - rag.value) * (1 - Math.exp(-dt * 6));
       v.explode += ((boom ? 1 : 0) - v.explode) * (1 - Math.exp(-dt * 4));
       if (Math.abs(v.explode - boom) < 2e-3) v.explode = boom;
     };
