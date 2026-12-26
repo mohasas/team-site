@@ -20692,7 +20692,7 @@ vec2 grad3(sampler3D t, vec3 q, vec3 c, float f, float amp){ vec3 g = (texture(t
   var MASK = (
     /* glsl */
     `
-uniform float uTop, uBottom, uHalf, uSide, uAlpha, uRag; 
+uniform float uTop, uBottom, uHalf, uSide, uAlpha, uRag, uIso; 
 float front(vec3 p){ return p.y + ((n3(p*3.1)-.5)*.085 + (n3(p*11.)-.5)*.022)*uRag; }
 float cut(vec3 p){ // distance left before the front reaches this point
   float y = front(p); float d = uTop - y; if(d < 0. || y < uBottom) discard;
@@ -20712,7 +20712,7 @@ in vec2 uv; out vec2 vUv;
 #ifdef BLINK
 in vec3 blink; uniform float uBlink;
 #endif
-uniform mat4 uVP; uniform vec2 uJit; out vec3 vP; out vec3 vR; out vec3 vN; out vec4 vM; flat out vec4 vA; flat out vec4 vB; flat out float vId;
+invariant gl_Position; uniform mat4 uVP; uniform float uBeat; uniform vec2 uJit; out vec3 vP; out vec3 vR; out vec3 vN; out vec4 vM; flat out vec4 vA; flat out vec4 vB; flat out float vId;
 void main(){
   vec3 p = unpack(position.xyz); vR = p; ivec2 id = ivec2(int(position.w+.5),0); vId = position.w; vA = texelFetch(uPart,id,0); vB = texelFetch(uPart,ivec2(id.x,1),0);
 #ifdef BLINK
@@ -20724,6 +20724,7 @@ void main(){
 #ifdef UVS
   vUv = uv;
 #endif
+  if(vB.w > 5.5 && vB.w < 6.5) p -= (p - vec3(.022,1.30,.024))*uBeat*.045;
   p = breathe(p) + vA.xyz*uExplode; vP = p; vN = octN(oct); vM = misc; gl_Position = uVP*vec4(p,1.);
 }`
   );
@@ -20751,7 +20752,7 @@ in vec2 vUv;
     `
 uniform sampler2D uMap, uHeight;
 void main(){
-  if(vA.w > 1.5) discard; float d = cut(vR); vec3 n = normalize(vN), ng = n;
+  if(vA.w > 1.5 && n3(vR*42.) < uIso) discard; float d = cut(vR); vec3 n = normalize(vN), ng = n;
   if(!gl_FrontFacing){ float t = fbm(vR*30.); o = vec4(mix(vec3(.34,.10,.07), vec3(.62,.42,.22), smoothstep(.45,.62,t))*(.10+.20*vM.x), 1.); return; }
   vec3 alb = pow(texture(uMap, vUv).rgb, vec3(2.2));
   float blot = fbm(vR*5.); alb *= mix(vec3(.93,.90,.88), vec3(1.05,1.02,1.01), smoothstep(.35,.65,blot));
@@ -20772,7 +20773,7 @@ ${FTAIL}}`
     /* glsl */
     `
 void main(){
-  if(vA.w > 1.5) discard; float d = cut(vR); vec3 n = normalize(vN); if(!gl_FrontFacing) n = -n; vec3 ng = n;
+  if(vA.w > 1.5 && n3(vR*42.) < uIso) discard; float d = cut(vR); vec3 n = normalize(vN); if(!gl_FrontFacing) n = -n; vec3 ng = n;
   vec3 w = vec3(n3(vR*8.),n3(vR*8.+.4),n3(vR*8.+.7))-.5; vec3 q = vQ + w*.0016;
   float bundle = n3(q*34.), strand = n3(q*92.+.2), fine = n3(q*230.+.5); float along = n3(vR*21.); float px = length(fwidth(vQ)); float near = 1.-smoothstep(.0005,.0022,px), mid = 1.-smoothstep(.0016,.006,px);
   float f = mix(.5, bundle, mid)*.45 + mix(.5, strand, mid)*.35 + mix(.5, fine, near)*.20;
@@ -20790,7 +20791,7 @@ ${FTAIL}}`
     /* glsl */
     `
 void main(){
-  if(vA.w > 1.5) discard; float d = cut(vR); vec3 n = normalize(vN); if(!gl_FrontFacing) n = -n; vec3 ng = n; float kind = floor(vM.z*255.+.5); float cart = step(.5,kind)*step(kind,1.5), tooth = step(1.5,kind);
+  if(vA.w > 1.5 && n3(vR*42.) < uIso) discard; float d = cut(vR); vec3 n = normalize(vN); if(!gl_FrontFacing) n = -n; vec3 ng = n; float kind = floor(vM.z*255.+.5); float cart = step(.5,kind)*step(kind,1.5), tooth = step(1.5,kind);
   float a = vM.x; float big = fbm(vR*6.), mott = fbm(vR*24.), pit = texture(uCell, vR*52.).r, grain = n3(vec3(vR.x*120.,vR.y*22.,vR.z*120.));
   vec3 b = mix(vec3(.50,.385,.235), vec3(.74,.635,.465), smoothstep(.30,.68,big*.5+mott*.5)); b *= .93+.14*grain; b = mix(b, vec3(.42,.235,.115), (1.-smoothstep(.06,.62,a))*.62); b = mix(b, vec3(.50,.30,.18), smoothstep(.66,.95,pit)*.30*(1.-smoothstep(.25,.9,a)*.6)); b = mix(b, vec3(.62,.36,.26), smoothstep(.58,.72,mott)*.14);
   vec3 ct = mix(vec3(.50,.42,.29), vec3(.66,.58,.43), mott); vec3 th = mix(vec3(.80,.74,.60), vec3(.90,.875,.80), smoothstep(.3,.7,big)); vec3 alb = mix(mix(b,ct,cart),th,tooth);
@@ -20803,7 +20804,7 @@ ${FTAIL}}`
     /* glsl */
     `
 void main(){
-  if(vA.w > 1.5) discard; float d = cut(vR); vec3 n = normalize(vN); if(!gl_FrontFacing) n = -n; vec3 ng = n; float k = vB.w; vec3 base = pow(vB.rgb, vec3(1.45,1.55,1.6))*.92; float a = vM.x;
+  if(vA.w > 1.5 && n3(vR*42.) < uIso) discard; float d = cut(vR); vec3 n = normalize(vN); if(!gl_FrontFacing) n = -n; vec3 ng = n; float k = vB.w, live = k; if(k > 8.5) k = 0.; vec3 base = pow(vB.rgb, vec3(1.45,1.55,1.6))*.92; float a = vM.x;
   float big = fbm(vR*8.), mott = fbm(vR*30.), fine = n3(vR*120.); float px = length(fwidth(vR)), near = 1.-smoothstep(.0005,.0028,px); vec2 dh = vec2(0.); float rough = .34, coat = .85; vec3 wrap = vec3(.28,.10,.07); vec3 alb = base*mix(.80,1.18,big*.6+mott*.4);
   if(k < .5){ dh = grad3(uNoise,vR,vR,30.,.00022)+grad3(uNoise,vR,vR,120.,.00004)*near; }
   else if(k < 1.5){ // lung: small polygonal lobules under a glossy pleura, with grey dust between them
@@ -20824,6 +20825,7 @@ void main(){
   n = lean(n, vP, dh); alb = mix(alb, alb*vec3(.72,.45,.42), (1.-smoothstep(.03,.35,a))*.6);
   Surf s; s.alb = clamp(alb,0.,1.); s.n = n; s.ng = ng; s.rough = rough+(mott-.5)*.14; s.f0 = .040; s.coat = coat; s.coatR = .15+.12*big; s.ao = mix(a,1.,.10); s.wrap = wrap; s.thin = 0.; s.sheen = .06;
   vec3 c = shade(s, vP);
+  if(live > 8.5){ float at = vM.y*vM.z*1020.; float w = live < 9.5 ? pow(.5+.5*sin(at*.105 - uTime*6.98), 5.)*.55 : pow(.5+.5*sin(at*.07 - uTime*9.), 26.)*1.5; c *= 1. + w; }
 ${FTAIL}}`
   );
   var SHORTS = (
@@ -20887,7 +20889,7 @@ void main(){
     /* glsl */
     `
 in vec3 vP; in vec3 vR; in vec3 vN; in vec4 vM; flat in vec4 vA; flat in vec4 vB; flat in float vId;
-layout(location=0) out vec4 o; void main(){ if(vA.w > 1.5) discard; cut(vR); o = vec4(1.); }`
+layout(location=0) out vec4 o; void main(){ if(vA.w > 1.5 && n3(vR*42.) < uIso) discard; cut(vR); o = vec4(1.); }`
   );
   var FLOORV = `in vec3 position; uniform mat4 uVP; out vec3 vP; void main(){ vP = position; gl_Position = uVP*vec4(position,1.); }`;
   var FLOOR = (
@@ -20928,7 +20930,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
   var HIGH = 1.86;
   var LOW = -0.1;
   var plane = (t) => lerp2(HIGH, LOW, t);
-  var K = { gland: 5, lung: 1, solid: 2, bowel: 3, brain: 4, heart: 6, tube: 7, muscle: 8, plain: 0 };
+  var K = { gland: 5, lung: 1, solid: 2, bowel: 3, brain: 4, heart: 6, tube: 7, muscle: 8, plain: 0, vessel: 9, nerve: 10 };
   var LOOK = [
     [/lung/i, [0.8, 0.43, 0.41], K.lung],
     [/bronch/i, [0.8, 0.7, 0.62], K.tube],
@@ -20958,7 +20960,10 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     [/trium|ventricle/i, [0.45, 0.08, 0.06], K.heart]
   ];
   var look = (p) => {
-    if (p.kind === "artery") return [0.86, 0.1, 0.07, K.plain];
+    if (p.kind === "artery") return [0.86, 0.1, 0.07, K.vessel];
+    if (p.kind === "vein") return [0.2, 0.3, 0.62, K.vessel];
+    if (p.kind === "nerve") return p.card === "spinal_cord" ? [0.93, 0.84, 0.66, K.nerve] : [0.95, 0.8, 0.36, K.nerve];
+    if (p.kind === "extra") return { eye: [0.92, 0.9, 0.86, 0], pituitary: [0.92, 0.6, 0.4, 0], lymph_nodes: [0.55, 0.72, 0.42, K.gland], b_cal: [0.93, 0.86, 0.76, 0], b_tha: [0.8, 0.52, 0.6, 0], b_hip: [0.9, 0.6, 0.34, 0], b_ven: [0.4, 0.68, 0.86, 0], n_ear: [0.9, 0.8, 0.62, 0], g_ton: [0.86, 0.42, 0.4, K.gland], g_lac: [0.86, 0.6, 0.46, K.gland] }[p.card];
     if (p.kind === "brain") return [0.8, 0.57, 0.5, K.brain];
     if (p.kind === "cerebellum") return [0.72, 0.47, 0.41, K.brain];
     if (p.kind === "stem") return [0.84, 0.7, 0.6, K.brain];
@@ -21057,7 +21062,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
   // position (texture seams, borders between parts) stay where they are, so no cracks open.
   function lighter(d, cell, span) {
     const P = new Uint16Array(d.s.a.buffer), O = new Int16Array(d.s.b.buffer), X = d.ix, n = d.m.nv, M = 1 << 21, q = cell / (span / 65535), dim = Math.ceil(65536 / q) + 1;
-    const key = new Float64Array(M), val = new Uint32Array(M), rep = new Uint32Array(n), fixed = new Uint8Array(n), keep = d.m.parts.map((p) => p[4] === "artery");
+    const key = new Float64Array(M), val = new Uint32Array(M), rep = new Uint32Array(n), fixed = new Uint8Array(n), keep = d.m.parts.map((p) => ADDED.test(p[4]));
     const slot = (k) => {
       let h = (Math.imul(k % 4294967296 | 0, 2654435761) ^ Math.imul(k / 4294967296 | 0, 1597334677)) >>> 11;
       while (key[h] !== -1 && key[h] !== k) h = h + 1 & M - 1;
@@ -21231,7 +21236,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
       this.breathing = true;
       this.shift = [0, 0];
       const one = D.skin.m;
-      const U = this.U = { uLo: { value: new V3(...one.lo) }, uSpan: { value: one.span }, uBreath: { value: 0 }, uRag: { value: 1 }, uExplode: { value: 0 }, uVP: { value: new Matrix4() }, uEye: { value: new V3() }, uKey: { value: new V3(-0.58, 0.5, 0.66).normalize() }, uNoise: { value: noise3(64, "soft") }, uCell: { value: noise3(64, "cell") }, uShadow: { value: null }, uShadowM: { value: new Matrix4() }, uShadowOn: { value: 1 }, uTime: { value: 0 }, uBlink: { value: 0 }, uPxW: { value: 1e-3 }, uDim: { value: 0 }, uPulse: { value: 1 }, uJit: { value: new Vector2() } };
+      const U = this.U = { uLo: { value: new V3(...one.lo) }, uSpan: { value: one.span }, uBreath: { value: 0 }, uRag: { value: 1 }, uIso: { value: 1 }, uBeat: { value: 0 }, uExplode: { value: 0 }, uVP: { value: new Matrix4() }, uEye: { value: new V3() }, uKey: { value: new V3(-0.58, 0.5, 0.66).normalize() }, uNoise: { value: noise3(64, "soft") }, uCell: { value: noise3(64, "cell") }, uShadow: { value: null }, uShadowM: { value: new Matrix4() }, uShadowOn: { value: 1 }, uTime: { value: 0 }, uBlink: { value: 0 }, uPxW: { value: 1e-3 }, uDim: { value: 0 }, uPulse: { value: 1 }, uJit: { value: new Vector2() } };
       this.scene = new Scene();
       this.scene.matrixWorldAutoUpdate = false;
       this.casters = [];
@@ -21257,6 +21262,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
           if (k === "organ") {
             const c = unit[p.card] || p.c, up = c[1] - 1.17;
             p.off = [c[0] * 1.5, up * (up > 0.28 ? 0.45 : 0.75), (c[2] - 0) * 2.4];
+            if (/^(a_arm|a_fem|v_fem|sciatic_nerve)$/.test(p.card)) p.off = [p.c[0] * 0.5, 0, 0];
           } else p.off = [p.c[0] * 0.63, p.c[1] * 0.17, (p.c[2] + 0.01) * 0.8];
           t.set(p.off, p.id * 4);
           t.set(k === "organ" ? look(p) : [1, 1, 1, 0], (1024 + p.id) * 4);
@@ -21279,6 +21285,14 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
           return { slices: x, main: view(g, index), ghost: view(g, index) };
         });
         L.mesh.geometry = L.lods[0].main;
+        if (k === "organ" || k === "bone") {
+          L.pre = __privateMethod(this, _Viewer_instances, mesh_fn).call(this, L.lods[0].main, src.VERT, src.DEPTHF, own, defs, { side: DoubleSide, colorWrite: false });
+          L.pre.renderOrder = -0.5;
+          const m2 = L.mesh.material;
+          m2.depthWrite = false;
+          m2.depthFunc = EqualDepth;
+          m2.fragmentShader = m2.fragmentShader.replace(/if\([^;{}]*\)\s*discard;/g, "");
+        }
         if (k === "skin" || k === "bone") {
           L.gown = { ...own, uExplode: { value: 0 }, uTop: { value: 9 }, uBottom: { value: -9 }, uAlpha: { value: 0 }, uTint: { value: new Color(...k === "skin" ? [0.42, 0.33, 0.29] : [0.4, 0.37, 0.31]) }, uPow: { value: k === "skin" ? 3.2 : 2.2 }, uGain: { value: k === "skin" ? 0.55 : 0.42 } };
           const defs2 = k === "skin" ? { BLINK: 1 } : {};
@@ -21298,7 +21312,9 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
         g.setAttribute("uv", new BufferAttribute(new Uint16Array(d.s.c.buffer), 2, true));
         return g;
       };
-      this.eyeOwn = { ...nopart, uTop: { value: 9 }, uBottom: { value: -9 }, uHalf: { value: 0 }, uSide: { value: 1 }, uMap: { value: tex.eye }, uLid: { value: 1 } };
+      const eyePart = new DataTexture(new Float32Array(8), 1, 2, RGBAFormat, FloatType);
+      eyePart.needsUpdate = true;
+      this.eyeOwn = { uPart: { value: eyePart }, uTop: { value: 9 }, uBottom: { value: -9 }, uHalf: { value: 0 }, uSide: { value: 1 }, uMap: { value: tex.eye }, uLid: { value: 1 } };
       this.eyes = __privateMethod(this, _Viewer_instances, mesh_fn).call(this, withUv(D.eyes), src.VERT, src.FHEAD + src.EYES, this.eyeOwn, { UVS: 1 }, {});
       this.lash = __privateMethod(this, _Viewer_instances, mesh_fn).call(this, withUv(D.lashes), src.VERT, src.FHEAD + src.LASH, { ...nopart, ...like, uMap: { value: tex.lash } }, { UVS: 1 }, { transparent: true, depthWrite: false, side: DoubleSide });
       this.lash.renderOrder = 5;
@@ -21386,6 +21402,10 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
       U.uBlink.value = this.breathing ? Math.max(0, 1 - Math.abs(b - 0.11) / 0.1) : 0;
       U.uPulse.value = 0.8 + 0.2 * Math.sin(this.time * 3.2);
       U.uExplode.value = this.explode;
+      const q3 = 1 - Math.exp(-dt * 6), hb = this.time % 0.9;
+      U.uDim.value += ((this.dimTo || 0) - U.uDim.value) * q3;
+      U.uIso.value = this.still ? 1 : Math.min(1, U.uIso.value + dt * 1.3);
+      U.uBeat.value = this.breathing ? Math.exp(-(((hb - 0.12) / 0.07) ** 2)) + 0.55 * Math.exp(-(((hb - 0.34) / 0.08) ** 2)) : 0;
       U.uVP.value.multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse);
       U.uEye.value.copy(this.cam.position);
       U.uPxW.value = Math.tan(this.cam.fov * Math.PI / 360) * 2 / this.H;
@@ -21400,6 +21420,10 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
         const less = Math.min(lod + 1, CELLS.length - 1), back = n === "skin" && l.top < 1.478 || n === "bone" && this.underBone;
         l.lod = l.lods[back ? less : lod];
         l.mesh.geometry = l.lod.main;
+        if (l.pre) {
+          l.pre.geometry = l.lod.main;
+          l.pre.visible = l.on;
+        }
         if (l.ghost) {
           l.veil = l.lods[less];
           l.ghost.geometry = l.veil.ghost;
@@ -21450,14 +21474,19 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     // ---------- parts ----------
     mark(parts, { iso: iso2 = false } = {}) {
       this.sel = parts;
+      if (iso2 && parts && !this.iso) this.U.uIso.value = 0.15;
       this.iso = iso2 && !!parts;
+      const eye = !!parts && parts[0].card === "eye";
+      this.eyeSel = eye;
+      this.eyeOwn.uPart.value.image.data[3] = eye ? 1 : 0;
+      this.eyeOwn.uPart.value.needsUpdate = true;
       this.stateId = (this.stateId || 0) + 1;
       for (const n of LAYERS) {
         const l = this.layers[n], d = l.pt.image.data, on = new Set((parts || []).filter((p) => p.layer === n).map((p) => p.id));
         for (const p of l.parts) d[p.id * 4 + 3] = n === "skin" ? 0 : on.has(p.id) ? 1 : this.iso && on.size ? 2 : 0;
         l.pt.needsUpdate = true;
       }
-      this.U.uDim.value = parts && parts[0].layer !== "skin" ? 0.72 : 0;
+      this.dimTo = parts && parts[0].layer !== "skin" ? 0.72 : 0;
     }
     bounds(parts) {
       const lo = [9, 9, 9], hi = [-9, -9, -9];
@@ -21466,6 +21495,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
         lo[i] = Math.min(lo[i], p.lo[i] + o);
         hi[i] = Math.max(hi[i], p.hi[i] + o);
       }
+      if (this.deep > 0) lo[1] = Math.max(lo[1], Math.min(1.47, hi[1] - 0.01));
       return { c: lo.map((a, i) => (a + hi[i]) / 2), r: Math.hypot(...lo.map((a, i) => hi[i] - a)) / 2 };
     }
     focus(parts, dir) {
@@ -21659,6 +21689,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     this.eyeOwn.uBottom.value = -9;
     this.eyeOwn.uLid.value = k === 0 && !(this.deep > 0.5) || side ? 1 : 0.35;
     if (this.iso || this.explode > 0.05 && k > 0) this.eyes.visible = this.eyes.visible && s.on && !(this.iso && this.deep > 0);
+    if (this.eyeSel && o.on) this.eyes.visible = true;
     return sig + side + this.explode.toFixed(3) + (this.stateId || 0);
   };
   shadow_fn = function(sig) {
@@ -21726,7 +21757,53 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     ["a_com", "Communicating arteries", "الشرايين الواصلة", 0, [[0.9, 0.8, [[0.0125, 1.6, 0.012], [0.0135, 1.604, 9e-3], [0.013, 1.607, 6e-3]]], [0.9, 0.8, [[-0.0125, 1.6, 0.012], [-0.0135, 1.604, 9e-3], [-0.013, 1.607, 6e-3]]], [0.9, 0.9, [[4e-3, 1.605, 0.026], [0, 1.6052, 0.0265], [-4e-3, 1.605, 0.026]]]]],
     ["a_cer", "Cerebellar arteries", "الشرايين المخيخية", 1, [[1, 0.4, [[0, 1.601, 0.011], [0.018, 1.6, 4e-3], [0.025, 1.599, -0.014], [0.033, 1.604, -0.032, 3], [0.028, 1.608, -0.056, 3]]], [0.9, 0.4, [[0, 1.584, 0.0105], [0.02, 1.582, 5e-3], [0.034, 1.58, -0.012], [0.045, 1.58, -0.034, 3], [0.044, 1.584, -0.055, 3]]], [0.9, 0.4, [[0.012, 1.557, -0.013], [0.016, 1.558, -0.026], [0.02, 1.563, -0.046, 3], [0.028, 1.568, -0.066, 3]]]]]
   ];
-  var artCard = (ar, en, where, text, does) => ({ name: { ar, en }, location: { ar: where, en: "" }, description: { ar: text, en: "" }, functions: { ar: does, en: [] }, fact: "رسم مبسّط لمسار الشريان." });
+  // Other organs the source model lacks, drawn the same simplified way: tubes [r0 mm, r1 mm, points, width] and blobs { at, r mm }.
+  var ring = (c, R2, a, b) => Array.from({ length: 13 }, (_, i) => c.map((x, k) => x + R2 * (Math.cos(i / 12 * 6.283) * a[k] + Math.sin(i / 12 * 6.283) * b[k])));
+  var EXTRA = [
+    ["eye", "Eyeball", "العين", 1, [{ at: [0.0306, 1.5907, 0.0665], r: [14.6, 14, 11] }], "extra"],
+    ["n_opt", "Optic nerve", "العصب البصري", 1, [[1.9, 1.5, [[0.0306, 1.5907, 0.056], [0.022, 1.592, 0.038], [0.01, 1.598, 0.022], [2e-3, 1.5985, 0.016], [0.012, 1.603, 4e-3], [0.02, 1.612, -0.012]]]], "nerve"],
+    ["n_tri", "Trigeminal nerve", "العصب ثلاثي التوائم", 1, [[1.6, 2, [[0.018, 1.588, 2e-3], [0.022, 1.583, 9e-3], [0.024, 1.58, 0.015]]], [1, 0.5, [[0.024, 1.58, 0.015], [0.024, 1.592, 0.032], [0.022, 1.608, 0.066], [0.022, 1.63, 0.084]]], [1.1, 0.5, [[0.024, 1.58, 0.015], [0.028, 1.574, 0.036], [0.03, 1.568, 0.07], [0.022, 1.555, 0.086]]], [1.2, 0.5, [[0.024, 1.58, 0.015], [0.032, 1.56, 0.018], [0.038, 1.53, 0.03], [0.03, 1.51, 0.066]]]], "nerve"],
+    ["n_vag", "Vagus nerve", "العصب المبهم", 1, [[1.2, 0.7, [[0.012, 1.562, -0.012], [0.028, 1.548, -2e-3], [0.033, 1.5, -2e-3], [0.031, 1.45, -1e-3], [0.024, 1.4, -8e-3], [0.02, 1.33, -0.034], [0.01, 1.24, -0.016], [0.01, 1.19, 8e-3]]]], "nerve"],
+    ["spinal_cord", "Spinal cord", "الحبل الشوكي", 0, [[5.5, 4.6, [[0, 1.545, -0.02], [0, 1.52, -0.025], [0, 1.48, -0.027], [0, 1.44, -0.035], [0, 1.4, -0.05], [0, 1.34, -0.07], [0, 1.28, -0.075], [0, 1.2, -0.061], [0, 1.14, -0.043], [0, 1.1, -0.034]]], ...[-3, -1, 1, 3].map((x) => [1, 0.8, [[x * 5e-4, 1.105, -0.035], [x * 1e-3, 1.06, -0.029], [x * 15e-4, 1, -0.031], [x * 2e-3, 0.95, -0.05]]])], "nerve"],
+    ["sciatic_nerve", "Sciatic nerve", "العصب الوركي", 1, [[4, 2, [[0.028, 0.935, -0.05], [0.06, 0.89, -0.062], [0.086, 0.835, -0.058], [0.1, 0.7, -0.036], [0.092, 0.55, -0.038], [0.08, 0.45, -0.055], [0.08, 0.3, -0.056], [0.068, 0.1, -0.054]]]], "nerve"],
+    ["pituitary", "Pituitary gland", "الغدة النخامية", 0, [{ at: [0, 1.5835, 0.0175], r: [5.5, 3.4, 4] }, [1.1, 0.9, [[0, 1.585, 0.017], [0, 1.592, 0.0155], [0, 1.6, 0.013]]]], "extra"],
+    ["b_cal", "Corpus callosum", "الجسم الثفني", 0, [[2.8, 3.2, [[0, 1.626, 0.05], [0, 1.644, 0.054], [0, 1.658, 0.036], [0, 1.663, 6e-3], [0, 1.66, -0.024], [0, 1.65, -0.043]], 4]], "extra"],
+    ["b_tha", "Thalamus", "المهاد", 1, [{ at: [0.0105, 1.634, -0.012], r: [7, 6.5, 13] }], "extra"],
+    ["b_hip", "Hippocampus", "الحصين", 1, [[4.6, 2.2, [[0.025, 1.601, 0.012], [0.031, 1.602, -2e-3], [0.031, 1.608, -0.02], [0.022, 1.621, -0.036]]]], "extra"],
+    ["b_ven", "Lateral ventricle", "البطين الجانبي", 1, [[3.6, 2.4, [[7e-3, 1.645, 0.036], [9e-3, 1.653, 0.012], [0.013, 1.65, -0.02], [0.024, 1.636, -0.046], [0.034, 1.615, -0.036], [0.036, 1.605, -0.012], [0.034, 1.601, 8e-3]]]], "extra"],
+    ["n_ear", "Inner ear", "الأذن الداخلية", 1, [[1.5, 0.5, Array.from({ length: 22 }, (_, i) => [0.034 + i * 14e-5, 1.574 + Math.cos(i * 0.75) * (42e-4 - i * 16e-5), 6e-3 + Math.sin(i * 0.75) * (42e-4 - i * 16e-5)])], [0.6, 0.6, ring([0.041, 1.579, -7e-3], 36e-4, [1, 0, 0], [0, 0, 1])], [0.6, 0.6, ring([0.041, 1.582, -5e-3], 36e-4, [0.7, 0, 0.7], [0, 1, 0])], [0.6, 0.6, ring([0.042, 1.58, -0.01], 36e-4, [0.7, 0, -0.7], [0, 1, 0])], [0.9, 0.7, [[0.034, 1.574, 3e-3], [0.026, 1.578, -2e-3], [0.015, 1.581, -4e-3]]]], "extra"],
+    ["g_ton", "Palatine tonsil", "اللوزة الحنكية", 1, [{ at: [0.0175, 1.528, 0.022], r: [4, 8, 5.5] }], "extra"],
+    ["g_lac", "Lacrimal gland", "الغدة الدمعية", 1, [{ at: [0.043, 1.606, 0.06], r: [4, 3, 6] }], "extra"],
+    ["lymph_nodes", "Lymph nodes", "العقد اللمفية", 1, [[0.044, 1.52, 0.01, 3], [0.046, 1.503, 2e-3, 3.4], [0.045, 1.485, 0, 2.8], [0.041, 1.465, 4e-3, 3], [0.029, 1.506, 0.046, 2.6], [0.013, 1.499, 0.056, 2.2], [0.135, 1.335, -0.01, 4], [0.127, 1.315, 0, 3.4], [0.14, 1.312, -0.016, 3.6], [0.064, 0.872, 0.043, 3.6], [0.076, 0.86, 0.042, 3.2], [0.061, 0.85, 0.038, 3.4]].map(([x, y, z, q]) => ({ at: [x, y, z], r: [q, q * 1.45, q] })), "extra"],
+    ["v_jug", "Internal jugular vein", "الوريد الوداجي الباطن", 1, [[3.4, 5, [[0.035, 1.555, -6e-3], [0.037, 1.53, 1e-3], [0.037, 1.49, 4e-3], [0.034, 1.45, 8e-3], [0.026, 1.41, 0.014]]]], "vein"],
+    ["v_sin", "Dural venous sinuses", "الجيوب الوريدية للدماغ", 0, [[1.4, 3, [[0, 1.65, 0.08, 1], [0, 1.685, 0.05, 1], [0, 1.7, 0, 1], [0, 1.69, -0.05, 1], [0, 1.655, -0.088, 1], [0, 1.615, -0.1]]], ...[1, -1].map((x) => [2.8, 3.4, [[0, 1.615, -0.1], [x * 0.035, 1.607, -0.09], [x * 0.059, 1.6, -0.055], [x * 0.055, 1.583, -0.03], [x * 0.042, 1.565, -0.018], [x * 0.035, 1.555, -6e-3]]])], "vein"],
+    ["aorta", "Descending aorta", "الأبهر النازل", 0, [[10.5, 8, [[0.017, 1.36, -0.032], [0.016, 1.31, -0.024], [0.013, 1.24, -0.012], [7e-3, 1.16, 0.01], [4e-3, 1.09, 0.027], [2e-3, 1.01, 0.03]]], ...[1, -1].map((x) => [5.5, 4.5, [[2e-3, 1.014, 0.03], [x * 0.022, 0.97, 0.016], [x * 0.048, 0.925, 0.01], [x * 0.074, 0.878, 0.034]]])], "artery"],
+    ["a_ren", "Renal arteries", "الشريانان الكلويان", 0, [[3, 2.4, [[6e-3, 1.108, 0.02], [0.026, 1.112, 4e-3], [0.046, 1.113, -0.014]]], [3, 2.4, [[2e-3, 1.1, 0.02], [-0.022, 1.1, 5e-3], [-0.044, 1.095, -8e-3]]]], "artery"],
+    ["a_arm", "Subclavian and brachial arteries", "شريان الذراع", 1, [[4.4, 2, [[0.016, 1.39, -4e-3], [0.045, 1.415, -4e-3], [0.09, 1.396, -4e-3], [0.135, 1.355, -0.014], [0.162, 1.28, -0.02], [0.19, 1.15, -0.012], [0.21, 1.085, 2e-3]]], [1.8, 1, [[0.21, 1.085, 2e-3], [0.246, 0.98, 0.014], [0.27, 0.87, 0.02]]], [1.8, 1, [[0.21, 1.085, 2e-3], [0.222, 0.98, -4e-3], [0.246, 0.87, 2e-3]]]], "artery"],
+    ["a_fem", "Femoral artery", "الشريان الفخذي", 1, [[4.4, 1.6, [[0.074, 0.878, 0.034], [0.08, 0.8, 0.032], [0.078, 0.7, 0.024], [0.07, 0.6, 4e-3], [0.073, 0.5, -0.036], [0.078, 0.44, -0.05], [0.08, 0.36, -0.048], [0.072, 0.22, -0.045], [0.062, 0.09, -0.046]]]], "artery"],
+    ["venae_cavae", "Inferior vena cava", "الوريد الأجوف السفلي", 0, [[11, 9, [[-0.018, 1.262, 0.014], [-0.02, 1.2, 8e-3], [-0.02, 1.12, 0.02], [-0.017, 1.05, 0.028], [-0.013, 1, 0.026]]], ...[1, -1].map((x) => [6, 5, [[-0.013, 1.004, 0.026], [x * 0.02 - 6e-3, 0.965, 0.01], [x * 0.044, 0.92, 2e-3], [x * 0.064, 0.876, 0.03]]])], "vein"],
+    ["v_fem", "Femoral vein", "الوريد الفخذي", 1, [[4.8, 1.8, [[0.064, 0.876, 0.03], [0.069, 0.8, 0.026], [0.067, 0.7, 0.016], [0.062, 0.6, -5e-3], [0.066, 0.5, -0.042], [0.071, 0.44, -0.056], [0.073, 0.34, -0.055], [0.066, 0.2, -0.052], [0.056, 0.09, -0.052]]]], "vein"]
+  ];
+  var ADDED = /^(artery|vein|nerve|extra)$/;
+  var EXTRA_INFO = {
+    n_opt: ["من خلف العين إلى قاعدة الدماغ.", "ينقل إشارات الشبكية إلى الدماغ. تتقاطع بعض أليافه مع ألياف العين الأخرى في التصالب البصري.", ["نقل الرؤية من العين إلى الدماغ"]],
+    n_tri: ["من جانب الجسر إلى الوجه.", "أكبر الأعصاب القحفية. له ثلاثة فروع: عيني وفكي علوي وفكي سفلي.", ["الإحساس في الوجه", "تحريك عضلات المضغ"]],
+    n_vag: ["من النخاع المستطيل عبر الرقبة والصدر إلى البطن.", "العصب القحفي العاشر، وأطولها امتدادًا في الجسم.", ["إبطاء نبض القلب", "تنظيم الهضم", "تحريك عضلات الحنجرة"]],
+    b_cal: ["في وسط المخ بين نصفيه.", "أكبر حزمة ألياف عصبية تصل بين نصفي المخ.", ["نقل المعلومات بين نصفي المخ"]],
+    b_tha: ["في عمق المخ فوق جذع الدماغ.", "محطة تمر بها معظم الإشارات الحسية قبل وصولها إلى القشرة.", ["توزيع الإشارات الحسية", "المساهمة في اليقظة والانتباه"]],
+    b_hip: ["في عمق الفص الصدغي.", "جزء منحنٍ من المخ يرتبط بتكوين الذكريات الجديدة.", ["تكوين الذكريات", "معرفة الأماكن والاتجاهات"]],
+    b_ven: ["تجويف داخل كل نصف من المخ.", "يحتوي على السائل الدماغي الشوكي، وفيه نسيج ينتج هذا السائل.", ["إنتاج السائل الدماغي الشوكي وتمريره"]],
+    n_ear: ["داخل العظم الصدغي.", "فيها القوقعة للسمع والقنوات الهلالية للتوازن.", ["تحويل الصوت إلى إشارات عصبية", "الإحساس بدوران الراس وتوازنه"]],
+    g_ton: ["على جانبي الحلق خلف اللسان.", "نسيج لمفي عند مدخل الحلق.", ["المساهمة في مناعة الحلق"]],
+    g_lac: ["أعلى العين من الجهة الخارجية.", "تفرز الجزء المائي من الدموع.", ["ترطيب العين وتنظيفها"]],
+    v_jug: ["في جانب الرقبة بجوار الشريان السباتي.", "أكبر أوردة الرقبة، ويكمل مسار الجيوب الوريدية الخارجة من الجمجمة.", ["إعادة الدم من الدماغ إلى القلب"]],
+    v_sin: ["بين طبقات الأم الجافية حول الدماغ.", "قنوات وريدية تجمع دم الدماغ وتصب في الوريد الوداجي الباطن.", ["تصريف الدم من الدماغ"]],
+    a_ren: ["من الأبهر البطني إلى الكليتين.", "شريان لكل كلية يخرج من جانب الأبهر.", ["نقل الدم إلى الكليتين لتنقيته"]],
+    a_arm: ["من أعلى الصدر إلى الرسغ.", "يبدأ تحت الترقوة وينزل في العضد، ثم يتفرع عند المرفق إلى الكعبري والزندي.", ["تغذية الذراع واليد"]],
+    a_fem: ["من أعلى الفخذ إلى الساق.", "الشريان الرئيسي للطرف السفلي، ويمر خلف الركبة ثم إلى الساق.", ["تغذية الفخذ والساق والقدم"]],
+    v_fem: ["بجوار الشريان الفخذي.", "الوريد العميق الرئيسي في الفخذ.", ["إعادة الدم من الساق إلى القلب"]]
+  };
+  var artCard = (ar, en, where, text, does) => ({ name: { ar, en }, location: { ar: where, en: "" }, description: { ar: text, en: "" }, functions: { ar: does, en: [] }, fact: "مجسم مبسّط، والمكان تقريبي." });
   var ART_INFO = {
     a_cca: ["في جانب الرقبة.", "يصعد في الرقبة ثم ينقسم إلى السباتي الباطن والسباتي الظاهر.", ["نقل الدم إلى الراس والرقبة"]],
     a_ica: ["يصعد في الرقبة ويدخل قاعدة الجمجمة.", "يدخل الجمجمة دون أن يعطي فروعًا في الرقبة، ثم يتفرع قرب قاعدة الدماغ.", ["تغذية معظم مقدمة الدماغ", "تغذية العين"]],
@@ -21746,6 +21823,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     a_cer: ["حول المخيخ.", "فروع من الشريان القاعدي والشريان الفقري تلتف إلى المخيخ.", ["تغذية المخيخ وأجزاء من جذع الدماغ"]]
   };
   ARTERIES.forEach(([id, en, ar]) => cards_default[id] = artCard(ar, en, ...ART_INFO[id]));
+  EXTRA.forEach(([id, en, ar]) => EXTRA_INFO[id] && (cards_default[id] = artCard(ar, en, ...EXTRA_INFO[id])));
   function addArteries(D) {
     const d = D.organ, m = d.m, lo = m.lo, sp = m.span / 65535;
     const cloud = (g, ok) => {
@@ -21765,8 +21843,22 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
       }
       return far > len * 0.7 && far < len * 1.4 ? far + gap : len;
     };
-    const V = [], N = [], X = [], ids = [], base = m.nv, RING = 10;
-    const tube = (r0, r1, pts, id, flip) => {
+    const V = [], N = [], X = [], ids = [], flow = [], base = m.nv, RING = 10;
+    const blob = ({ at, r: R }, id, flip) => {
+      const first = V.length / 3, A = 24, B = 14;
+      for (let i = 0; i <= B; i++) for (let j = 0; j < A; j++) {
+        const t = i / B * Math.PI, u = j / A * Math.PI * 2, d2 = [Math.sin(t) * Math.cos(u), Math.cos(t), Math.sin(t) * Math.sin(u)], q = d2.map((x, k) => x / R[k]), l = Math.hypot(...q);
+        V.push((at[0] + d2[0] * R[0] / 1e3) * flip, at[1] + d2[1] * R[1] / 1e3, at[2] + d2[2] * R[2] / 1e3);
+        N.push(q[0] / l * flip, q[1] / l, q[2] / l);
+        ids.push(id);
+        flow.push(0, 0);
+        if (i < B) {
+          const a = base + first + i * A + j, b = base + first + i * A + (j + 1) % A;
+          flip > 0 ? X.push(a, b, a + A, b, b + A, a + A) : X.push(a, a + A, b, b, a + A, b + A);
+        }
+      }
+    };
+    const tube = (r0, r1, pts, id, flip, wide = 1) => {
       // smooth curve through the points, u counts them
       const spot = (u) => {
         const a = Math.min(pts.length - 2, Math.floor(u)), f = u - a, B = pts[a], C = pts[a + 1], A = pts[a - 1] || B, E = pts[a + 2] || C;
@@ -21805,9 +21897,11 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
         const up = t.clone().cross(side), R = (r0 + (r1 - r0) * i / n) / 1e3 * (i === 0 || i === n ? 0.6 : 1);
         for (let j = 0; j < RING; j++) {
           const a = j / RING * Math.PI * 2, v2 = side.clone().multiplyScalar(Math.cos(a)).addScaledVector(up, Math.sin(a));
-          V.push((q.x + v2.x * R) * flip, q.y + v2.y * R, q.z + v2.z * R);
-          N.push(v2.x * flip, v2.y, v2.z);
+          const nl = Math.hypot(v2.x / wide, v2.y, v2.z);
+          V.push((q.x + v2.x * R * wide) * flip, q.y + v2.y * R, q.z + v2.z * R);
+          N.push(v2.x / wide / nl * flip, v2.y / nl, v2.z / nl);
           ids.push(id);
+          flow.push(Math.round(i / n * 255), Math.min(255, Math.round(len0 * 250)));
           if (i < n) {
             const A = base + first + i * RING + j, B = base + first + i * RING + (j + 1) % RING;
             flip > 0 ? X.push(A, B, A + RING, B, B + RING, A + RING) : X.push(A, A + RING, B, B, A + RING, B + RING);
@@ -21815,16 +21909,16 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
         }
       });
     };
-    for (const [card, en, ar, both, tubes] of ARTERIES) for (const flip of both ? [1, -1] : [1]) {
+    for (const [card, en, ar, both, tubes, kind = "artery"] of [...ARTERIES, ...EXTRA]) for (const flip of both ? [1, -1] : [1]) {
       const id = m.parts.length, v0 = V.length, x0 = X.length;
-      for (const [r0, r1, pts] of tubes) tube(r0, r1, pts, id, flip);
+      for (const t of tubes) Array.isArray(t) ? tube(t[0], t[1], t[2], id, flip, t[3]) : blob(t, id, flip);
       const b = [9, 9, 9, -9, -9, -9];
       for (let i = v0; i < V.length; i++) {
         const k = (i - v0) % 3;
         b[k] = Math.min(b[k], V[i]);
         b[k + 3] = Math.max(b[k + 3], V[i]);
       }
-      m.parts.push([en, ar, both ? flip > 0 ? "l" : "r" : "", card, "artery", d.ix.length + x0, X.length - x0, ...b]);
+      m.parts.push([en, ar, both ? flip > 0 ? "l" : "r" : "", card, kind, d.ix.length + x0, X.length - x0, ...b]);
     }
     const n2 = ids.length, a2 = new Uint16Array((base + n2) * 4), b2 = new Uint8Array((base + n2) * 8), o16 = new Int16Array(b2.buffer), ix = new Uint32Array(d.ix.length + X.length);
     a2.set(new Uint16Array(d.s.a.buffer));
@@ -21840,6 +21934,8 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
       o16[j] = Math.round(u * 32767);
       o16[j + 1] = Math.round(w * 32767);
       b2[(base + i) * 8 + 4] = 235;
+      b2[(base + i) * 8 + 5] = flow[i * 2];
+      b2[(base + i) * 8 + 6] = flow[i * 2 + 1];
     }
     d.s.a = new Uint8Array(a2.buffer);
     d.s.b = b2;
@@ -21862,7 +21958,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
   var GROUPS = {
     skin: [G("الوجه", "face", /\b(frontal region|orbital|nasal|oral|mental|buccal|zygomatic|infra-?orbital|nose|eyelid|eyebrow)\b/i), G("الأذن", "ears", /auric|helix|tragus|concha|scapha|lobule/i, [1, 0.1, 0.3]), G("الصدر", "", /pectoral region|sternal|mammary|presternal|infraclav/i), G("البطن", "", /umbilical|epigastric|hypochond|flank|lateral region of abd/i), G("الظهر", "", /scapular region|vertebral region|lumbar region|infrascapular|interscapular/i, [0, 0.1, -1]), G("اليد", "hands", /palm|hand|finger|thenar|thumb/i), G("الساعد", "forearms", /forearm|antebrach/i), G("الركبة", "", /knee|popliteal/i), G("القدم", "feet", /foot|sole|heel|toe|ankle/i, [0.3, 0.5, 1])],
     muscle: ["pectoralis_major", "deltoid", "biceps", "triceps", "rectus_abdominis", "trapezius", "latissimus_dorsi", "diaphragm", "gluteus_maximus", "quadriceps", "hamstrings", "calf"].map((c) => G("", c, null, /triceps|trapez|lat|glut|hams|calf/.test(c) ? [0.35, 0.1, -1] : [0.35, 0.08, 1])),
-    organ: ["brain", "cerebellum", "brainstem", "heart", "lungs", "trachea", "esophagus", "liver", "gallbladder", "stomach", "pancreas", "spleen", "small_intestine", "large_intestine", "appendix", "kidneys", "ureters", "bladder", "thyroid", "thymus", "adrenal"].map((c) => G("", c, null, /cerebellum|brainstem|kidn|ureter|adren/.test(c) ? [-0.5, 0.1, -1] : c === "brain" ? [0.8, 0.3, 0.8] : null)).concat(G("شرايين الراس", "", /(carotid|cerebral|cerebellar|vertebral|basilar|temporal|facial|maxillary|occipital|lingual|ophthalmic|communicating) arter/i, [0.8, 0.15, 0.8])),
+    organ: ["brain", "cerebellum", "brainstem", "heart", "lungs", "trachea", "esophagus", "liver", "gallbladder", "stomach", "pancreas", "spleen", "small_intestine", "large_intestine", "appendix", "kidneys", "ureters", "bladder", "thyroid", "thymus", "adrenal", "spinal_cord", "eye", "pituitary", "lymph_nodes", "aorta", "venae_cavae", "a_arm", "a_fem", "v_fem", "sciatic_nerve"].map((c) => G("", c, null, /cerebellum|brainstem|kidn|ureter|adren|spinal|sciatic/.test(c) ? [-0.5, 0.1, -1] : c === "brain" ? [0.8, 0.3, 0.8] : null)).concat(G("شرايين الراس", "", /(carotid|cerebral|cerebellar|vertebral|basilar|temporal|facial|maxillary|occipital|lingual|ophthalmic|communicating) arter/i, [0.8, 0.15, 0.8])),
     bone: ["skull", "mandible", "teeth", "spine", "ribs", "sternum", "clavicle", "scapula", "humerus", "radius", "ulna", "hand_bones", "hip_bone", "sacrum", "femur", "patella", "tibia", "fibula", "foot_bones"].map((c) => G("", c, null, /scapula|spine|sacrum/.test(c) ? [0.5, 0.1, -1] : null))
   };
   var FIX = { "Intertragic incisure": "الثلمة بين الزنمتين", "Dorsal parts of lateral intertransversarii lumborum muscles": "العضلات بين المستعرضات القطنية", "Ventral parts of lateral intertransversarii lumborum muscles": "العضلات بين المستعرضات القطنية" };
@@ -22021,7 +22117,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
   function setHead(n) {
     stopCine();
     head = n;
-    $("#lead").textContent = ["", "اضغط على الراس مرة ثانية لتظهر عضلاته.", "عضلات الراس والوجه، وأسماؤها في القائمة. اضغط مرة ثالثة لترى داخل الراس.", "داخل الراس: الدماغ والغدد والشرايين. اضغط على أي جزء لتعرف اسمه، أو خارج الجسم للرجوع."][n] || INFO[layer()].text;
+    $("#lead").textContent = ["", "اضغط على الراس مرة ثانية لتظهر عضلاته.", "عضلات الراس والوجه، وأسماؤها في القائمة. اضغط مرة ثالثة لترى داخل الراس.", "داخل الراس: الدماغ والأعصاب والأوعية. اضغط على أي جزء لتعرف اسمه، أو خارج الجسم للرجوع."][n] || INFO[layer()].text;
     fill();
   }
   function flyHead(dir = null) {
@@ -22093,14 +22189,14 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
         put(n, "", () => choose(v.layers.muscle.parts.filter((x) => title(x) === n), { fly: false, hidden: true }));
       }
     } else if (!q && head === 3) {
-      const seen = /* @__PURE__ */ new Set(), all = v.layers.organ.parts.filter((p) => p.count && (p.kind === "artery" || p.lo[1] > HEAD_Y));
-      const rank = (p) => p.kind === "artery" ? 2 : /^(brain|cerebellum|brainstem)$/.test(p.card) ? 0 : 1;
+      const seen = /* @__PURE__ */ new Set(), all = v.layers.organ.parts.filter((p) => p.count && (ADDED.test(p.kind) ? p.hi[1] > 1.49 : p.lo[1] > HEAD_Y));
+      const rank = (p) => p.kind === "artery" ? 5 : p.kind === "vein" ? 4 : p.kind === "nerve" ? 3 : /^(brain|cerebellum|brainstem)$/.test(p.card) ? 0 : /^(eye|b_|pitu)/.test(p.card) ? 1 : 2;
       put("شرايين الراس", "", () => choose(all.filter((p) => p.kind === "artery"), { g: G("شرايين الراس", ""), cine: true, hidden: true }));
       for (const p of all.slice().sort((a, b) => rank(a) - rank(b))) {
-        const g = rank(p) !== 1, n = g ? cardName(p.card) : title(p);
+        const g = rank(p) === 0 || ADDED.test(p.kind), n = g ? cardName(p.card) : title(p);
         if (seen.has(n)) continue;
         seen.add(n);
-        put(n, "", () => choose(all.filter((x) => g ? x.card === p.card : title(x) === n), { g: g ? G("", p.card) : null, cine: true, hidden: rank(p) === 2 || /brainstem|larynx/.test(p.card) }));
+        put(n, "", () => choose(all.filter((x) => g ? x.card === p.card : title(x) === n), { g: g ? G("", p.card) : null, cine: true, hidden: alone(p) }));
       }
     } else if (!q) GROUPS[k].forEach((g) => {
       const m = members(g, k);
@@ -22145,11 +22241,14 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     "Epiglottis": note("Epiglottis", "لسان المزمار", "خلف جذر اللسان وأعلى الحنجرة.", "غضروف مرن على شكل ورقة، يميل إلى الخلف عند البلع.", ["المساعدة على إبعاد الطعام والشراب عن مجرى الهواء"])
   };
   // where the camera should stand to see a part inside the head
+  var alone = (p) => ADDED.test(p.kind) && !/^(eye|lymph_nodes|g_lac)$/.test(p.card) || /brainstem|larynx/.test(p.card);
   function cineDir(m) {
     const p = m[0], o = oneSide(m), c = v.bounds(o).c, x = c[0] < -4e-3 ? -1 : 1;
     if (p.kind === "brain") return m.length > 8 ? [0.8, 0.3, 0.8] : [c[0] * 1.2 + x * 0.02, c[1] - 1.62, c[2] + 0.01];
     if (p.card === "cerebellum") return [x * 0.55, 0.05, -1];
     if (p.card === "brainstem") return [x, 0.05, 0.25];
+    const look3 = { eye: [x * 0.45, 0.08, 1], n_opt: [0.55, 0.75, 0.7], n_tri: [x, 0.1, 0.55], n_vag: [x, 0.1, 0.5], spinal_cord: [0.9, 0.15, -0.6], pituitary: [0.8, 0.2, 0.7], b_cal: [1, 0.35, 0.4], b_tha: [0.8, 0.35, 0.6], b_hip: [0.8, 0.45, 0.6], b_ven: [0.9, 0.35, 0.5], n_ear: [0.35, 0.35, 1], v_jug: [0.6, 0.05, 1], v_sin: [0.65, 0.35, -1], g_ton: [0.35, 0.05, 1], g_lac: [x * 0.7, 0.25, 1], lymph_nodes: [0.7, -0.05, 1] }[p.card];
+    if (look3) return look3;
     if (p.kind === "artery") return m.length > 4 ? [0.8, 0.15, 0.8] : /a_(occ|ver|cer|pca)/.test(p.card) ? [x * 0.8, 0.05, -0.8] : /a_(bas|com)/.test(p.card) ? [0.45, -0.3, 1] : [x, 0.08, 0.6];
     return { "Tongue": [0.6, 0.3, 1], "Epiglottis": [0.9, 0.3, 0.5], "Parotid gland": [x, 0.05, 0.45], "Submandibular gland": [x * 0.7, -0.3, 1], "Sublingual gland": [x * 0.5, -0.35, 1] }[p.en] || [x * 0.7, 0.1, 1];
   }
@@ -22161,7 +22260,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
   }
   function cinema(name, en) {
     const dir = cineDir(sel), o = oneSide(sel), { c, r } = v.bounds(sel[0].kind === "brain" || Math.min(...o.map((p) => p.c[0])) < 0.012 ? sel : o);
-    const f = Math.tan(v.cam.fov * Math.PI / 360), d = clamp3(r * 1.9 / (f * Math.min(1, v.w / v.h * 1.1)), 0.3, 1.5);
+    const f = Math.tan(v.cam.fov * Math.PI / 360), d = clamp3(r * 1.9 / (f * Math.min(1, v.w / v.h * 1.1)), 0.22, 1.5);
     if (reduce) return v.flyTo(c, d, dir, 1);
     $("#cine b").textContent = name;
     $("#cine i").textContent = en;
@@ -22279,7 +22378,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     }
     if (h.part.layer === "skin" && PRIVATE.test(h.part.en)) return;
     const p = h.part, L = v.layers[p.layer].parts;
-    const cine = head === 3 && p.layer === "organ", hide = cine && (p.kind === "artery" || /brainstem|larynx/.test(p.card));
+    const cine = head === 3 && p.layer === "organ", hide = cine && alone(p);
     const whole = p.layer === "organ" && p.card && !(cine && HEAD_INFO[p.en]) && !(sel && sel.includes(p) && group);
     if (whole) choose(L.filter((q) => q.card === p.card), { g: G("", p.card), point: h.point, fly: false, cine, hidden: hide });
     else choose([p], { point: h.point, fly: false, cine, hidden: hide });
@@ -22388,6 +22487,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     addArteries(D);
     v = window.__body = new Viewer(c, D, { skin, height, eye, lash });
     v.breathing = !reduce;
+    v.still = reduce;
     drawPlug();
     body.classList.remove("wait");
     shown = "";
