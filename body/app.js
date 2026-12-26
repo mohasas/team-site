@@ -22127,7 +22127,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     $("#iso").textContent = iso ? "أظهر الباقي" : "اعزله";
   };
   function tap(x, y) {
-    if (body.classList.contains("cine")) return;
+    if (body.classList.contains("cine") || head === 3 && v.deep < 1) return;
     const h = v.pick(x, y);
     if (!h) {
       if (sel) {
@@ -22315,7 +22315,10 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
           if (!goal && keep[0].layer === layer()) setLevel(to);
         } else setLevel(to);
       }
-      v.deep = clamp3(v.deep + (head === 3 ? 1 : -1) * (reduce ? 1 : dt / 1.1), 0, 1);
+      // by the clock, not by frames, so a slow device takes the same time
+      const now2 = performance.now(), gone = (now2 - (v.deepAt || now2)) / 1e3;
+      v.deepAt = now2;
+      v.deep = clamp3(v.deep + (head === 3 ? 1 : -1) * (reduce ? 1 : gone / 1.1), 0, 1);
       const rag = v.U.uRag;
       rag.value += ((head > 1 ? 0.2 : 1) - rag.value) * (1 - Math.exp(-dt * 6));
       v.explode += ((boom ? 1 : 0) - v.explode) * (1 - Math.exp(-dt * 4));
