@@ -21126,6 +21126,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
       this.ctl.addEventListener("start", () => {
         var _a;
         this.fly = null;
+        this.drift = false;
         (_a = this.onTouch) == null ? void 0 : _a.call(this);
       });
       this.level = 0;
@@ -21239,6 +21240,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
       let dt = to.theta - sph.theta;
       dt = ((dt + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
       this.fly = { from, sph, to, dt, target: new V3(...target), dist, t0: performance.now(), ms };
+      this.drift = false;
     }
     tick(now) {
       var _a, _b;
@@ -21251,9 +21253,18 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
       if (this.fly) {
         const f = this.fly, x = clamp2((now - f.t0) / f.ms, 0, 1), e = x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2;
         const s2 = new Spherical(Math.exp(lerp2(Math.log(f.sph.radius), Math.log(f.dist), e)), lerp2(f.sph.phi, f.to.phi, e), f.sph.theta + f.dt * e);
+        if (f.arc) { // a film-like path: rise, swing round and pull back a little before closing in
+          const b2 = Math.sin(Math.PI * e);
+          s2.radius *= 1 + 0.32 * b2;
+          s2.phi = clamp2(s2.phi - 0.2 * b2, 0.25, 2.7);
+          s2.theta += f.arc * b2;
+        }
         this.ctl.target.lerpVectors(f.from.t, f.target, e);
         this.cam.position.setFromSpherical(s2).add(this.ctl.target);
-        if (x >= 1) this.fly = null;
+        if (x >= 1) {
+          this.fly = null;
+          if (f.done) f.done();
+        }
       }
       if (this.shiftTo) {
         const a = this.shift, b2 = this.shiftTo, q2 = 1 - Math.exp(-dt * 7);
@@ -21265,8 +21276,8 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
         }
         __privateMethod(this, _Viewer_instances, offset_fn).call(this);
       }
-      this.ctl.autoRotate = !!this.spin && !this.fly;
-      this.ctl.autoRotateSpeed = 1.1;
+      this.ctl.autoRotate = !!(this.spin || this.drift) && !this.fly;
+      this.ctl.autoRotateSpeed = this.spin ? 1.1 : 0.9 * Math.cos((this.time - this.drift) * 0.4);
       this.ctl.enabled = !this.fly;
       this.ctl.update(dt);
       this.cam.position.y = Math.max(this.cam.position.y, -0 + 0.03);
@@ -21881,6 +21892,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
   var HEAD_CUT = (HIGH - 1.475) / (HIGH - LOW);
   var onHead = (h) => h.point[1] > HEAD_Y;
   function setHead(n) {
+    stopCine();
     head = n;
     $("#lead").textContent = ["", "اضغط على الراس مرة ثانية لتظهر عضلاته.", "عضلات الراس والوجه، وأسماؤها في القائمة. اضغط مرة ثالثة لترى داخل الراس.", "داخل الراس: الدماغ والغدد والشرايين. اضغط على أي جزء لتعرف اسمه، أو خارج الجسم للرجوع."][n] || INFO[layer()].text;
     fill();
@@ -21956,12 +21968,12 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     } else if (!q && head === 3) {
       const seen = /* @__PURE__ */ new Set(), all = v.layers.organ.parts.filter((p) => p.count && (p.kind === "artery" || p.lo[1] > HEAD_Y));
       const rank = (p) => p.kind === "artery" ? 2 : /^(brain|cerebellum|brainstem)$/.test(p.card) ? 0 : 1;
-      put("شرايين الراس", "", () => choose(all.filter((p) => p.kind === "artery"), { g: G("شرايين الراس", ""), fly: false, hidden: true }));
+      put("شرايين الراس", "", () => choose(all.filter((p) => p.kind === "artery"), { g: G("شرايين الراس", ""), cine: true, hidden: true }));
       for (const p of all.slice().sort((a, b) => rank(a) - rank(b))) {
         const g = rank(p) !== 1, n = g ? cardName(p.card) : title(p);
         if (seen.has(n)) continue;
         seen.add(n);
-        put(n, "", () => choose(all.filter((x) => g ? x.card === p.card : title(x) === n), { g: g ? G("", p.card) : null, fly: false, hidden: true }));
+        put(n, "", () => choose(all.filter((x) => g ? x.card === p.card : title(x) === n), { g: g ? G("", p.card) : null, cine: true, hidden: rank(p) === 2 || /brainstem|larynx/.test(p.card) }));
       }
     } else if (!q) GROUPS[k].forEach((g) => {
       const m = members(g, k);
@@ -21997,8 +22009,46 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     const b = e.target.closest("button");
     if (b) rows[+b.dataset.r]();
   };
-  function choose(parts, { g = null, k = null, point = null, fly = true, hidden = false } = {}) {
+  var note = (en, ar, where, text, does, fact = "") => ({ name: { ar, en }, location: { ar: where }, description: { ar: text }, functions: { ar: does }, fact });
+  var HEAD_INFO = {
+    "Tongue": note("Tongue", "اللسان", "في أرضية الفم، ويمتد جذره إلى البلعوم.", "عضو عضلي مرن يغطيه غشاء مخاطي عليه حليمات، وفي كثير منها براعم التذوق.", ["التذوق", "تحريك الطعام وبلعه", "تشكيل أصوات الكلام"], "تحركه ثماني عضلات، أربع داخله وأربع تصله بما حوله."),
+    "Parotid gland": note("Parotid gland", "الغدة النكفية", "أمام الأذن وأسفلها، واحدة في كل جهة.", "أكبر الغدد اللعابية. تصب لعابها في الفم عبر قناة تفتح قرب الأضراس العلوية.", ["إفراز اللعاب", "بدء هضم النشا"], "النكاف التهاب فيروسي يصيب هذه الغدة غالبًا فتتورم."),
+    "Submandibular gland": note("Submandibular gland", "الغدة تحت الفك السفلي", "تحت الفك السفلي، واحدة في كل جهة.", "غدة لعابية تصب لعابها تحت اللسان.", ["إفراز اللعاب", "ترطيب الفم والطعام"], "تفرز معظم اللعاب في وقت الراحة."),
+    "Sublingual gland": note("Sublingual gland", "الغدة تحت اللسان", "في أرضية الفم تحت اللسان.", "أصغر الغدد اللعابية الكبرى، ولعابها مخاطي في الغالب.", ["ترطيب الفم", "تسهيل البلع"]),
+    "Epiglottis": note("Epiglottis", "لسان المزمار", "خلف جذر اللسان وأعلى الحنجرة.", "غضروف مرن على شكل ورقة، يميل إلى الخلف عند البلع.", ["المساعدة على إبعاد الطعام والشراب عن مجرى الهواء"])
+  };
+  // where the camera should stand to see a part inside the head
+  function cineDir(m) {
+    const p = m[0], o = oneSide(m), c = v.bounds(o).c, x = c[0] < -4e-3 ? -1 : 1;
+    if (p.kind === "brain") return m.length > 8 ? [0.8, 0.3, 0.8] : [c[0] * 1.2 + x * 0.02, c[1] - 1.62, c[2] + 0.01];
+    if (p.card === "cerebellum") return [x * 0.55, 0.05, -1];
+    if (p.card === "brainstem") return [x, 0.05, 0.25];
+    if (p.kind === "artery") return m.length > 4 ? [0.8, 0.15, 0.8] : /a_(occ|ver|cer|pca)/.test(p.card) ? [x * 0.8, 0.05, -0.8] : /a_(bas|com)/.test(p.card) ? [0.45, -0.3, 1] : [x, 0.08, 0.6];
+    return { "Tongue": [0.6, 0.3, 1], "Epiglottis": [0.9, 0.3, 0.5], "Parotid gland": [x, 0.05, 0.45], "Submandibular gland": [x * 0.7, -0.3, 1], "Sublingual gland": [x * 0.5, -0.35, 1] }[p.en] || [x * 0.7, 0.1, 1];
+  }
+  function stopCine() {
+    body.classList.remove("cine");
+    if (!v) return;
+    v.drift = false;
+    if (v.fly) v.fly.done = null;
+  }
+  function cinema(name, en) {
+    const dir = cineDir(sel), o = oneSide(sel), { c, r } = v.bounds(sel[0].kind === "brain" || Math.min(...o.map((p) => p.c[0])) < 0.012 ? sel : o);
+    const f = Math.tan(v.cam.fov * Math.PI / 360), d = clamp3(r * 1.9 / (f * Math.min(1, v.w / v.h * 1.1)), 0.3, 1.5);
+    if (reduce) return v.flyTo(c, d, dir, 1);
+    $("#cine b").textContent = name;
+    $("#cine i").textContent = en;
+    body.classList.add("cine");
+    v.flyTo(c, d, dir, 2900);
+    v.fly.arc = v.fly.dt >= 0 ? 0.35 : -0.35;
+    v.fly.done = () => {
+      body.classList.remove("cine");
+      v.drift = v.time || 1;
+    };
+  }
+  function choose(parts, { g = null, k = null, point = null, fly = true, hidden = false, cine = false } = {}) {
     var _a, _b;
+    stopCine();
     sel = (parts == null ? void 0 : parts.length) ? parts : null;
     group = g;
     picked = null;
@@ -22023,7 +22073,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     $("#tag").hidden = $("#lead2").toggleAttribute("hidden", !sel);
     shiftView();
     if (!sel) return;
-    const p = sel[0], one = sel.length === 1, name = g ? g.ar || cardName(g.card) : title(p), c = cards_default[g ? g.card : p.card], a = $("#info article");
+    const p = sel[0], one = sel.length === 1, name = g ? g.ar || cardName(g.card) : title(p), c = (!g || !g.card) && sel.every((x) => x.en === p.en) && HEAD_INFO[p.en] || cards_default[g ? g.card : p.card], a = $("#info article");
     a.textContent = "";
     const el = (t, x, cls) => {
       const e = document.createElement(t);
@@ -22037,7 +22087,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     if (one && p.side) el("p", p.side === "r" ? "في الجهة اليمنى." : "في الجهة اليسرى.");
     const own = c && (g ? g.card : p.card !== "skin");
     if (own) {
-      if (!g && cardName(p.card) !== name) el("p", "جزء من: " + cardName(p.card) + ".");
+      if (!g && cardName(p.card) && cardName(p.card) !== name) el("p", "جزء من: " + cardName(p.card) + ".");
       el("p", c.description.ar);
       el("p", c.location.ar);
       if ((_b = (_a = c.functions) == null ? void 0 : _a.ar) == null ? void 0 : _b.length) {
@@ -22056,7 +22106,8 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     isoBtn();
     $("#iso").hidden = p.layer === "skin";
     picked = point;
-    if (fly) look2((g == null ? void 0 : g.dir) || (p.layer !== layer() ? [0.3, 0.08, 1] : null));
+    if (cine) cinema(name, g ? (c == null ? void 0 : c.name.en) || "" : p.en);
+    else if (fly) look2((g == null ? void 0 : g.dir) || (p.layer !== layer() ? [0.3, 0.08, 1] : null));
   }
   $("#back").onclick = () => {
     choose(null);
@@ -22067,18 +22118,22 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     v.mark(sel, { iso });
     isoBtn();
   };
-  $("#near").onclick = () => look2(group == null ? void 0 : group.dir);
+  $("#near").onclick = () => head === 3 ? v.focus(sel, cineDir(sel)) : look2(group == null ? void 0 : group.dir);
   $("#all").onclick = () => {
     const p = sel[0];
-    choose(v.layers[p.layer].parts.filter((x) => x.card === p.card), { g: G("", p.card), fly: true });
+    choose(v.layers[p.layer].parts.filter((x) => x.card === p.card), { g: G("", p.card), fly: true, cine: head === 3 });
   };
   var isoBtn = () => {
     $("#iso").textContent = iso ? "أظهر الباقي" : "اعزله";
   };
   function tap(x, y) {
+    if (body.classList.contains("cine")) return;
     const h = v.pick(x, y);
     if (!h) {
-      if (sel) choose(null);
+      if (sel) {
+        choose(null);
+        if (head === 3) flyHead();
+      }
       else if (head) leaveHead();
       return;
     }
@@ -22097,9 +22152,10 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     }
     if (h.part.layer === "skin" && PRIVATE.test(h.part.en)) return;
     const p = h.part, L = v.layers[p.layer].parts;
-    const whole = p.layer === "organ" && p.card && !(sel && sel.includes(p) && group);
-    if (whole) choose(L.filter((q) => q.card === p.card), { g: G("", p.card), point: h.point, fly: false });
-    else choose([p], { point: h.point, fly: false });
+    const cine = head === 3 && p.layer === "organ", hide = cine && (p.kind === "artery" || /brainstem|larynx/.test(p.card));
+    const whole = p.layer === "organ" && p.card && !(cine && HEAD_INFO[p.en]) && !(sel && sel.includes(p) && group);
+    if (whole) choose(L.filter((q) => q.card === p.card), { g: G("", p.card), point: h.point, fly: false, cine, hidden: hide });
+    else choose([p], { point: h.point, fly: false, cine, hidden: hide });
   }
   var I = { half: '<path d="M12 3v18M12 5a5 5 0 0 0-5 5v9M12 5a5 5 0 0 1 5 5v9" /><path d="M14.5 10h2M14.5 13.500h2.400M14.500 17h2.400"/>', explode: '<path d="M12 9V3M9.500 5.200 12 3l2.500 2.200M12 15v6M9.500 18.800 12 21l2.500-2.200M9 12H3M5.200 9.500 3 12l2.200 2.500M15 12h6M18.800 9.500 21 12l-2.200 2.500"/>', spin: '<path d="M20 12a8 8 0 1 1-2.600-5.900M20 3.500v4.200h-4.200"/>', front: '<circle cx="12" cy="5.500" r="2.700"/><path d="M6.500 21v-5.500a5.500 5.500 0 0 1 11 0V21M10 14h4"/>', back: '<circle cx="12" cy="5.500" r="2.700"/><path d="M6.500 21v-5.500a5.500 5.500 0 0 1 11 0V21M12 12v8"/>', home: '<path d="M4 11l8-7 8 7M6 9.500V20h12V9.500"/>', full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', src: '<circle cx="12" cy="12" r="8.500"/><path d="M12 11v5.500M12 7.600v.1"/>' };
   var TOOLS = [["front", "أمام"], ["back", "خلف"], ["spin", "دوران", 1], ["half", "نصفين", 1], ["explode", "تفكيك", 1], ["home", "البداية"], ["full", "ملء الشاشة"], ["src", "المصادر"]];
@@ -22174,8 +22230,10 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     if (e.target.tagName === "INPUT") return;
     if (e.key === "Escape") {
       if (!$("#src").hidden) $("#srcx").click();
-      else if (sel) choose(null);
-      else if (head) leaveHead();
+      else if (sel) {
+        choose(null);
+        if (head === 3) flyHead();
+      } else if (head) leaveHead();
     } else if (/^[1-4]$/.test(e.key)) toLayer(+e.key - 1);
   });
   var picture = (url, key) => new Promise((ok, no) => {
@@ -22221,6 +22279,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     };
     let down = null;
     c.addEventListener("pointerdown", (e) => {
+      if (body.classList.contains("cine") && v.fly) v.fly.t0 = Math.min(v.fly.t0, performance.now() - v.fly.ms * 0.93);
       down = [e.clientX, e.clientY, performance.now(), e.isPrimary];
     });
     c.addEventListener("pointerup", (e) => {
