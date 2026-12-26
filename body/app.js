@@ -20866,9 +20866,9 @@ void main(){
   var HAIRV = (
     /* glsl */
     `
-in vec3 position; in vec4 root; in vec3 mid; in vec3 tip; uniform mat4 uVP; uniform vec3 uEye; uniform float uPxW; out vec3 vP; out vec3 vR; out vec3 vT; out float vS; out float vC; flat out float vK; flat out float vRnd;
+in vec3 position; in vec4 root; in vec3 mid; in vec3 tip; uniform mat4 uVP; uniform vec3 uEye; uniform float uPxW, uThick; out vec3 vP; out vec3 vR; out vec3 vT; out float vS; out float vC; flat out float vK; flat out float vRnd;
 void main(){
-  vec3 r = unpack(root.xyz); uint kw = uint(root.w); vK = float(kw/256u); float w = float(kw%256u)/255.*.0002; vec3 m = mid*.03, t = tip*.03; float s = position.y; vec3 a = 2.*m-.5*t; // the curve passes through its middle point
+  vec3 r = unpack(root.xyz); uint kw = uint(root.w); vK = float(kw/256u); float w = float(kw%256u)/255.*.0002*uThick; vec3 m = mid*.03, t = tip*.03; float s = position.y; vec3 a = 2.*m-.5*t; // the curve passes through its middle point
   vec3 p = r + 2.*(1.-s)*s*a + s*s*t; vec3 tg = normalize(2.*(1.-s)*a + 2.*s*(t-a) + vec3(1e-6)); vec3 v = uEye-p; float dist = length(v); vec3 side = normalize(cross(tg, v)); float px = dist*uPxW; w *= mix(1.,.35,s*s); float ww = max(w, px*.62); vC = clamp(w/ww, 0., 1.); vR = r; p = breathe(p); p += side*position.x*ww; vP = p; vT = tg; vS = s; vRnd = fract(float(gl_InstanceID)*.61803); gl_Position = uVP*vec4(p,1.);
 }`
   );
@@ -21052,6 +21052,98 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     g.boundingSphere = new Sphere(new V3(0, 0.9, 0), 9);
     return g;
   }
+  // ---------- drawing less ----------
+  // A lighter index over the same vertices: vertices of one small cell become one. Vertices that share a
+  // position (texture seams, borders between parts) stay where they are, so no cracks open.
+  function lighter(d, cell, span) {
+    const P = new Uint16Array(d.s.a.buffer), O = new Int16Array(d.s.b.buffer), X = d.ix, n = d.m.nv, M = 1 << 21, q = cell / (span / 65535), dim = Math.ceil(65536 / q) + 1;
+    const key = new Float64Array(M), val = new Uint32Array(M), rep = new Uint32Array(n), fixed = new Uint8Array(n), keep = d.m.parts.map((p) => p[4] === "artery");
+    const slot = (k) => {
+      let h = (Math.imul(k % 4294967296 | 0, 2654435761) ^ Math.imul(k / 4294967296 | 0, 1597334677)) >>> 11;
+      while (key[h] !== -1 && key[h] !== k) h = h + 1 & M - 1;
+      return h;
+    };
+    key.fill(-1);
+    for (let i = 0, a = 0; i < n; i++, a += 4) {
+      const k = (P[a] * 65536 + P[a + 1]) * 65536 + P[a + 2], h = slot(k);
+      if (key[h] === -1) {
+        key[h] = k;
+        val[h] = i;
+      } else fixed[i] = fixed[val[h]] = 1;
+    }
+    key.fill(-1);
+    for (let i = 0, a = 0; i < n; i++, a += 4) {
+      rep[i] = i;
+      if (fixed[i] || keep[P[a + 3]]) continue;
+      const u = O[a], w = O[a + 1], side = (u > 0 ? 1 : 0) + (w > 0 ? 2 : 0) + (Math.abs(u) + Math.abs(w) > 32767 ? 4 : 0);
+      const k = (((Math.floor(P[a] / q) * dim + Math.floor(P[a + 1] / q)) * dim + Math.floor(P[a + 2] / q)) * 8 + side) * 1024 + P[a + 3], h = slot(k);
+      if (key[h] === -1) {
+        key[h] = k;
+        val[h] = i;
+      }
+      rep[i] = val[h];
+    }
+    const out = new Uint32Array(X.length);
+    let c = 0;
+    for (let i = 0; i < X.length; i += 3) {
+      const a = rep[X[i]], b = rep[X[i + 1]], e = rep[X[i + 2]];
+      if (a === b || b === e || a === e) continue;
+      out[c++] = a;
+      out[c++] = b;
+      out[c++] = e;
+    }
+    return out.slice(0, c);
+  }
+  // Sort the triangles into flat slices of the body from the feet up, so that one run of them covers what the camera sees.
+  var SLICES = 40;
+  function sliced(d, X) {
+    const P = new Uint16Array(d.s.a.buffer), at = new Uint8Array(X.length / 3), from = new Uint32Array(SLICES + 1), lo = d.m.lo, sp = d.m.span / 65535;
+    const box = Array.from({ length: SLICES }, () => new Box3());
+    const raw = new Float64Array(SLICES * 6).map((_, i) => i % 6 < 3 ? Infinity : -Infinity);
+    for (let i = 0, t = 0; i < X.length; i += 3, t++) {
+      const k = Math.min(SLICES - 1, Math.floor((P[X[i] * 4 + 1] + P[X[i + 1] * 4 + 1] + P[X[i + 2] * 4 + 1]) / 196608 * SLICES));
+      at[t] = k;
+      from[k + 1]++;
+      for (let j = 0; j < 3; j++) for (let c = 0; c < 3; c++) {
+        const x = P[X[i + j] * 4 + c], o = k * 6 + c;
+        if (x < raw[o]) raw[o] = x;
+        if (x > raw[o + 3]) raw[o + 3] = x;
+      }
+    }
+    for (let k = 0; k < SLICES; k++) from[k + 1] += from[k];
+    const next = from.slice(), out = new Uint32Array(X.length);
+    for (let i = 0, t = 0; i < X.length; i += 3, t++) {
+      const o = next[at[t]]++ * 3;
+      out[o] = X[i];
+      out[o + 1] = X[i + 1];
+      out[o + 2] = X[i + 2];
+    }
+    box.forEach((b, k) => {
+      for (const [v2, o, e] of [[b.min, 0, -0.012], [b.max, 3, 0.012]]) v2.set(raw[k * 6 + o] * sp + lo[0] + e, raw[k * 6 + o + 1] * sp + lo[1] + e, raw[k * 6 + o + 2] * sp + lo[2] + e);
+    });
+    return { ix: out, from, box };
+  }
+  // same vertices, own index and own draw range
+  function view(g, index) {
+    const v2 = new BufferGeometry();
+    for (const k in g.attributes) v2.setAttribute(k, g.attributes[k]);
+    v2.setIndex(index);
+    v2.boundingSphere = g.boundingSphere;
+    return v2;
+  }
+  var CELLS = [[0, 0], [0.5, 1e-3], [1.6, 24e-4], [2.6, 4e-3]];
+  var frustum = new Frustum();
+  function fit(g, slices, top, bot, all) {
+    let a = SLICES, b = -1;
+    if (all) return g.setDrawRange(0, Infinity);
+    for (let k = 0; k < SLICES; k++) {
+      const x = slices.box[k];
+      if (slices.from[k] === slices.from[k + 1] || x.min.y > top + 0.06 || x.max.y < bot - 0.06 || !frustum.intersectsBox(x)) continue;
+      a = Math.min(a, k);
+      b = k;
+    }
+    b < 0 ? g.setDrawRange(0, 0) : g.setDrawRange(slices.from[a] * 3, (slices.from[b + 1] - slices.from[a]) * 3);
+  }
   function noise3(N, kind) {
     const f = new Float32Array(N ** 3), w = (i, n) => (i % n + n) % n;
     let seed = 7;
@@ -21182,6 +21274,11 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
         const mesh = __privateMethod(this, _Viewer_instances, mesh_fn).call(this, g, src.VERT, src.FHEAD + frag, own, defs, { side: DoubleSide });
         const L = this.layers[k] = { k, i, d, g, parts, own, mesh, pt, pos: new Uint16Array(d.s.a.buffer), ix: d.ix };
         __privateMethod(this, _Viewer_instances, caster_fn).call(this, L.mesh, own, defs);
+        L.lods = CELLS.map(([, cell]) => {
+          const x = sliced(d, cell ? lighter(d, cell, d.m.span) : d.ix), index = new BufferAttribute(x.ix, 1);
+          return { slices: x, main: view(g, index), ghost: view(g, index) };
+        });
+        L.mesh.geometry = L.lods[0].main;
         if (k === "skin" || k === "bone") {
           L.gown = { ...own, uExplode: { value: 0 }, uTop: { value: 9 }, uBottom: { value: -9 }, uAlpha: { value: 0 }, uTint: { value: new Color(...k === "skin" ? [0.42, 0.33, 0.29] : [0.4, 0.37, 0.31]) }, uPow: { value: k === "skin" ? 3.2 : 2.2 }, uGain: { value: k === "skin" ? 0.55 : 0.42 } };
           const defs2 = k === "skin" ? { BLINK: 1 } : {};
@@ -21251,7 +21348,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
       const U = this.U;
       U.uTime.value = this.time;
       if (this.fly) {
-        const f = this.fly, x = clamp2((now - f.t0) / f.ms, 0, 1), e = x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2;
+        const f = this.fly, x = clamp2((now - f.t0) / f.ms, 0, 1), e = f.arc ? x * x * x * (x * (x * 6 - 15) + 10) : x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2;
         const s2 = new Spherical(Math.exp(lerp2(Math.log(f.sph.radius), Math.log(f.dist), e)), lerp2(f.sph.phi, f.to.phi, e), f.sph.theta + f.dt * e);
         if (f.arc) { // a film-like path: rise, swing round and pull back a little before closing in
           const b2 = Math.sin(Math.PI * e);
@@ -21277,7 +21374,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
         __privateMethod(this, _Viewer_instances, offset_fn).call(this);
       }
       this.ctl.autoRotate = !!(this.spin || this.drift) && !this.fly;
-      this.ctl.autoRotateSpeed = this.spin ? 1.1 : 0.9 * Math.cos((this.time - this.drift) * 0.4);
+      this.ctl.autoRotateSpeed = this.spin ? 1.1 : 0.9 * Math.sin((this.time - this.drift) * 0.4);
       this.ctl.enabled = !this.fly;
       this.ctl.update(dt);
       this.cam.position.y = Math.max(this.cam.position.y, -0 + 0.03);
@@ -21295,6 +21392,23 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
       const R = this.R;
       R.info.reset();
       const sig = __privateMethod(this, _Viewer_instances, stage_fn).call(this);
+      this.mmpx = this.cam.position.distanceTo(this.ctl.target) * U.uPxW.value * 1e3;
+      const lod = CELLS.filter(([far]) => this.mmpx > far).length - 1;
+      for (const n of LAYERS) {
+        const l = this.layers[n];
+        // what is only a backdrop (glass outlines, skin under an open head, bone behind muscle) gets one step less
+        const less = Math.min(lod + 1, CELLS.length - 1), back = n === "skin" && l.top < 1.478 || n === "bone" && this.underBone;
+        l.lod = l.lods[back ? less : lod];
+        l.mesh.geometry = l.lod.main;
+        if (l.ghost) {
+          l.veil = l.lods[less];
+          l.ghost.geometry = l.veil.ghost;
+        }
+      }
+      // from afar fewer, thicker hairs give the same cover
+      const some = clamp2(0.48 / this.mmpx, 0.18, this.low ? 0.6 : 1);
+      this.hair.geometry.instanceCount = Math.round(this.hairN * some);
+      this.hairOwn.uThick.value = 1 / some;
       this.floor.visible = this.cam.position.y > this.ground + 0.01;
       if (!this.noShadow) __privateMethod(this, _Viewer_instances, shadow_fn).call(this, sig);
       const p = this.pm;
@@ -21304,6 +21418,12 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
       p.back.uniforms.uSpot.value.set(clamp2(q.x * 0.5 + 0.5, 0.1, 0.9), clamp2(q.y * 0.5 + 0.5, 0.2, 0.8));
       __privateMethod(this, _Viewer_instances, quad_fn).call(this, p.back, this.rt, true);
       R.setRenderTarget(this.rt);
+      frustum.setFromProjectionMatrix(U.uVP.value);
+      for (const n of LAYERS) {
+        const l = this.layers[n], all = this.explode > 0 && n !== "skin";
+        if (l.on) fit(l.lod.main, l.lod.slices, l.top, l.bot, all);
+        if (l.ghost && l.ghost.visible) fit(l.veil.ghost, l.veil.slices, l.gown.uTop.value, l.gown.uBottom.value, all);
+      }
       R.render(this.scene, this.cam);
       const B = this.bl;
       let s = this.rt;
@@ -21443,7 +21563,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     g.setAttribute("mid", I2(mid, 3, true));
     g.setAttribute("tip", I2(tip, 3, true));
     g.instanceCount = this.hairN = n;
-    this.hair = __privateMethod(this, _Viewer_instances, mesh_fn).call(this, g, src.HAIRV, src.HAIR, like, {}, { side: DoubleSide, transparent: true, depthWrite: false });
+    this.hair = __privateMethod(this, _Viewer_instances, mesh_fn).call(this, g, src.HAIRV, src.HAIR, this.hairOwn = { ...like, uThick: { value: 1 } }, {}, { side: DoubleSide, transparent: true, depthWrite: false });
     this.hair.renderOrder = 4;
   };
   floor_fn = function() {
@@ -21532,6 +21652,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     this.floorOwn.uFeet.value = o.on && !this.half ? 0.35 : 1;
     const s = this.layers.skin;
     this.shorts.visible = this.hair.visible = this.lash.visible = s.on;
+    if (s.top < 1.478) this.hair.visible = this.lash.visible = false;
     const face = s.on || this.layers.muscle.on || o.on;
     this.eyes.visible = face;
     this.eyeOwn.uTop.value = k >= 2 && !side ? k === 2 ? o.top : -9 : 9;
@@ -21541,9 +21662,10 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     return sig + side + this.explode.toFixed(3) + (this.stateId || 0);
   };
   shadow_fn = function(sig) {
-    const d = this.cam.position.distanceTo(this.ctl.target), r = clamp2(d * 0.42, 0.14, 1.02), c = r > 0.9 ? new V3(0, 0.87, 0) : this.ctl.target;
+    // a moving shot keeps one shadow map wide enough for the whole path, and sharpens it on arrival
+    const f = this.fly, d = f ? Math.max(f.sph.radius, f.dist) * 1.3 : this.cam.position.distanceTo(this.ctl.target), r = clamp2(d * 0.42, 0.14, 1.02), c = r > 0.9 ? new V3(0, 0.87, 0) : f ? f.target : this.ctl.target;
     const key = sig + r.toFixed(2) + c.toArray().map((x) => x.toFixed(2));
-    if (key === this.shadowKey && this.frame % 12) return;
+    if (key === this.shadowKey ? f || this.frame % 12 : f && this.shadowKey && this.frame % 4) return;
     this.shadowKey = key;
     const s = this.scam;
     s.left = s.bottom = -r;
@@ -21560,6 +21682,11 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
       m.visible = keep[this.scene.children.indexOf(m)];
       mats.push(m.material);
       m.material = dm;
+    }
+    frustum.setFromProjectionMatrix(this.U.uShadowM.value);
+    for (const n of LAYERS) {
+      const l = this.layers[n];
+      if (l.on) fit(l.lod.main, l.lod.slices, l.top, l.bot, this.explode > 0 && n !== "skin");
     }
     this.R.setRenderTarget(this.srt);
     this.R.clear();
@@ -22324,7 +22451,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
       v.explode += ((boom ? 1 : 0) - v.explode) * (1 - Math.exp(-dt * 4));
       if (Math.abs(v.explode - boom) < 2e-3) v.explode = boom;
     };
-    let last = 0, slow = 0, n = 0;
+    let last = 0, slow = 0, n = 0, tried = 0, settled = false;
     const loop = (t) => {
       requestAnimationFrame(loop);
       if (document.hidden) return;
@@ -22344,17 +22471,22 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
       }
       const g = t - last;
       last = t;
-      if (g < 400) {
+      if (v.fly || goal || g > 400) n = slow = 0;
+      else {
         slow += g;
         if (++n === 45) {
           const a = slow / n;
           n = slow = 0;
-          if (a > 34 && v.scale > 0.5) {
+          if (tried && a > tried * 0.88) {
+            v.scale /= 0.8;
+            settled = true;
+            v.resize();
+          }
+          tried = 0;
+          if (!settled && a > 34 && v.scale > 0.5) {
+            tried = a;
             v.scale *= 0.8;
-            if (v.scale < 0.7 && !v.low) {
-              v.low = true;
-              v.hair.geometry.instanceCount = v.hairN * 0.6 | 0;
-            }
+            if (v.scale < 0.7) v.low = true;
             v.resize();
           }
         }
