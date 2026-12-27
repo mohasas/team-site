@@ -20731,7 +20731,7 @@ void main(){
   var FHEAD = (
     /* glsl */
     `
-in vec3 vP; in vec3 vR; in vec3 vN; in vec4 vM; flat in vec4 vA; flat in vec4 vB; flat in float vId; layout(location=0) out vec4 o; uniform float uDim, uPulse;
+in vec3 vP; in vec3 vR; in vec3 vN; in vec4 vM; flat in vec4 vA; flat in vec4 vB; flat in float vId; layout(location=0) out vec4 o; uniform float uDim, uPulse, uTone;
 #ifdef QCOORD
 in vec3 vQ;
 #endif
@@ -20743,7 +20743,7 @@ in vec2 vUv;
   var FTAIL = (
     /* glsl */
     `
-  { float nv = clamp(dot(normalize(vN), normalize(uEye-vP)),0.,1.); float hi = step(.5,vA.w)*step(vA.w,1.5); c = mix(c, c*.34 + dot(c,vec3(.3,.5,.2))*.05, uDim*(1.-hi)); c += hi*vec3(1.,.86,.70)*(.05 + .60*pow(1.-nv,2.4))*uPulse; }
+  { float nv = clamp(dot(normalize(vN), normalize(uEye-vP)),0.,1.); float hi = step(.5,vA.w)*step(vA.w,1.5); c = mix(c, c*.34 + dot(c,vec3(.3,.5,.2))*.05, uDim*(1.-hi)); c = mix(c, (c*.35 + dot(c,vec3(.3,.5,.2))*.75)*vec3(.42,1.18,.62), hi*uTone); c += hi*mix(vec3(1.,.86,.70), vec3(.35,1.,.55), uTone)*(.05 + .60*pow(1.-nv,2.4))*uPulse; }
   if(any(isnan(c)) || any(isinf(c))) c = vB.rgb*.1; o = vec4(clamp(c, 0., 12.), 1.);
 `
   );
@@ -21252,7 +21252,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
       this.breathing = true;
       this.shift = [0, 0];
       const one = D.skin.m;
-      const U = this.U = { uLo: { value: new V3(...one.lo) }, uSpan: { value: one.span }, uBreath: { value: 0 }, uRag: { value: 1 }, uWet: { value: 0 }, uWetK: { value: 0 }, uIso: { value: 1 }, uBeat: { value: 0 }, uExplode: { value: 0 }, uVP: { value: new Matrix4() }, uEye: { value: new V3() }, uKey: { value: new V3(-0.58, 0.5, 0.66).normalize() }, uNoise: { value: noise3(64, "soft") }, uCell: { value: noise3(64, "cell") }, uShadow: { value: null }, uShadowM: { value: new Matrix4() }, uShadowOn: { value: 1 }, uTime: { value: 0 }, uBlink: { value: 0 }, uPxW: { value: 1e-3 }, uDim: { value: 0 }, uPulse: { value: 1 }, uJit: { value: new Vector2() } };
+      const U = this.U = { uLo: { value: new V3(...one.lo) }, uSpan: { value: one.span }, uBreath: { value: 0 }, uRag: { value: 1 }, uWet: { value: 0 }, uTone: { value: 0 }, uWetK: { value: 0 }, uIso: { value: 1 }, uBeat: { value: 0 }, uExplode: { value: 0 }, uVP: { value: new Matrix4() }, uEye: { value: new V3() }, uKey: { value: new V3(-0.58, 0.5, 0.66).normalize() }, uNoise: { value: noise3(64, "soft") }, uCell: { value: noise3(64, "cell") }, uShadow: { value: null }, uShadowM: { value: new Matrix4() }, uShadowOn: { value: 1 }, uTime: { value: 0 }, uBlink: { value: 0 }, uPxW: { value: 1e-3 }, uDim: { value: 0 }, uPulse: { value: 1 }, uJit: { value: new Vector2() } };
       this.scene = new Scene();
       this.scene.matrixWorldAutoUpdate = false;
       this.casters = [];
@@ -22191,7 +22191,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     body.dataset.layer = k;
     body.style.setProperty("--tone", INFO[k].tone);
     names.querySelectorAll("button").forEach((b, i) => b.setAttribute("aria-current", LAYERS[i] === k));
-    if (!body.classList.contains("wait") && !wudu) $("#lead").textContent = INFO[k].text;
+    if (!body.classList.contains("wait") && !topic) $("#lead").textContent = INFO[k].text;
     if (sel && sel[0].layer !== k) choose(null);
     fill();
   }
@@ -22219,12 +22219,12 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     goal = { from: level, to: i, t0: performance.now(), ms: reduce ? 1 : ms || 900 + Math.abs(i - level) * 900 };
   }
   var toLayer = (i) => {
-    if (wudu) setWudu(false);
+    if (topic) setTopic(null);
     if (sel && sel[0].layer !== LAYERS[i]) choose(null);
     go(i);
   };
   var dragTo = (e) => {
-    if (wudu) setWudu(false);
+    if (topic) setTopic(null);
     const r = plug.getBoundingClientRect();
     goal = null;
     if (sel) choose(null);
@@ -22268,7 +22268,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
       h += row(t, s, run);
       T.push([t, s]);
     };
-    if (!q && wudu) WUDU.forEach((w, i) => put(w.t, w.s, () => wuduShow(i)));
+    if (!q && topic) TOPICS[topic].items.forEach((w, i) => put(w.t, w.s, () => topicShow(i)));
     else if (!q && head === 2) {
       const seen = /* @__PURE__ */ new Set();
       for (const p of v.layers.muscle.parts) {
@@ -22347,8 +22347,8 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     v.drift = false;
     if (v.fly) v.fly.done = null;
   }
-  // src/wudu.js
-  // The effects of wudu, from the students' research "أثر الوضوء والصلاة على أجهزة وأعضاء جسم الإنسان".
+  // src/topics.js
+  // The effects of wudu and of prayer, from the students' research "أثر الوضوء والصلاة على أجهزة وأعضاء جسم الإنسان".
   // wet: which skin the water covers; at, d, dir: where the camera goes; parts: what to show inside the body.
   var WUDU = [
     { t: "المضمضة", s: "الفم والأسنان واللثة", wet: 1, at: [0, 1.53, 0.06], d: 0.5, dir: [0.3, 0.02, 1], text: "يذكر البحث أن المضمضة تنظف الفم وتحميه من الالتهابات.", list: ["تقليل البكتيريا الضارة في الفم", "إزالة بقايا الطعام بين الأسنان", "حماية اللثة من التهيّج والالتهاب"], page: "7" },
@@ -22358,45 +22358,65 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     { t: "مسح الرأس", s: "الرأس والشعر", wet: 5, at: [0, 1.62, 0], d: 1.05, dir: [0.55, 0.5, 1], text: "يُمسح الرأس باليدين من مقدمته إلى القفا ثم تُعادان إلى المقدمة، كما ورد في الحديث.", list: ["يربطه البحث بتنشيط «مسارات الطاقة» في الجسم"], weak: "مسارات الطاقة فكرة من الطب البديل، ولا يوجد دليل علمي يثبتها.", page: "9" },
     { t: "مسح الأذنين", s: "الأذن الخارجية", wet: 6, at: [0.07, 1.586, 0], d: 0.5, dir: [1, 0.05, 0.3], text: "المسح ينظف ظاهر الأذن وثناياها.", list: ["إزالة ما يتجمع على الأذن الخارجية", "يذكر البحث أنه يقلل تراكم الشمع والشعور بالانسداد"], page: "9" },
     { t: "غسل الرجلين", s: "القدمان وما بين الأصابع", wet: 7, at: [0, 0.07, 0.03], d: 1.15, dir: [0.45, 0.5, 1], text: "غسل القدمين مع التخليل بين الأصابع، حيث يتجمع العرق والدهون.", list: ["تنظيف ما بين الأصابع", "التدليك يعطي شعورًا بالهدوء والاسترخاء"], weak: "يذكر البحث نقاطًا انعكاسية في القدم تؤثر في بقية الأعضاء، وهذا لم يثبت علميًا.", page: "9 و10" },
-    { t: "الأوعية الدموية", s: "أثر داخلي", parts: (p) => p.kind === "artery" || p.kind === "vein" || p.kind === "vessel" || p.card === "heart", text: "ملامسة الماء للجلد تغيّر حرارته، فتتوسع الأوعية القريبة منه أو تنقبض.", list: ["تنشيط الدورة الدموية في الشعيرات الدقيقة", "تحسين تدفق الدم في الأطراف"], weak: "يذكر البحث أيضًا خفض ضغط الدم وتقليل الجلطات، وهذا يحتاج إلى دراسات أقوى.", page: "11" },
-    { t: "الأعصاب", s: "أثر داخلي", parts: (p) => p.kind === "nerve" || /^(brain|cerebellum|brainstem)$/.test(p.card), text: "يربط البحث الوضوء بالجهاز العصبي اللاودي، وهو المسؤول عن تهدئة الجسم.", list: ["الشعور بالاسترخاء وتخفيف التوتر", "زيادة التركيز", "تهدئة الغضب"], weak: "في استبيان البحث وافق 91% من 223 مشاركًا على أن الوضوء يهدئهم. هذا رأي المشاركين وليس قياسًا طبيًا.", page: "10 و11 و22" }
+    { t: "الأوعية الدموية", s: "أثر داخلي", iso: true, parts: (p) => flow2(p), text: "ملامسة الماء للجلد تغيّر حرارته، فتتوسع الأوعية القريبة منه أو تنقبض.", list: ["تنشيط الدورة الدموية في الشعيرات الدقيقة", "تحسين تدفق الدم في الأطراف"], weak: "يذكر البحث أيضًا خفض ضغط الدم وتقليل الجلطات، وهذا يحتاج إلى دراسات أقوى.", page: "11" },
+    { t: "الأعصاب", s: "أثر داخلي", iso: true, parts: (p) => p.kind === "nerve" || /^(brain|cerebellum|brainstem)$/.test(p.card), text: "يربط البحث الوضوء بالجهاز العصبي اللاودي، وهو المسؤول عن تهدئة الجسم.", list: ["الشعور بالاسترخاء وتخفيف التوتر", "زيادة التركيز", "تهدئة الغضب"], weak: "في استبيان البحث وافق 91% من 223 مشاركًا على أن الوضوء يهدئهم. هذا رأي المشاركين وليس قياسًا طبيًا.", page: "10 و11 و22" }
   ];
-  var wudu = false;
-  var wuduAt = -1;
-  function setWudu(on) {
-    if (wudu === on) return;
-    if (on) {
+  // k: the layer the parts belong to; iso: hide everything else, otherwise the rest is only dimmed
+  var flow2 = (p) => p.kind === "artery" || p.kind === "vein" || p.kind === "vessel" || p.card === "heart";
+  var SALAH = [
+    { t: "الدماغ والأعصاب", s: "الجهاز العصبي", iso: true, parts: (p) => p.kind === "nerve" || /^(brain|cerebellum|brainstem)$/.test(p.card), text: "ينسّق الجهاز العصبي بين الحواس والحركة والتركيز أثناء الصلاة.", list: ["زيادة التركيز والانتباه", "تقليل القلق والتوتر", "الشعور بالراحة والطمأنينة"], weak: "في استبيان البحث وافق 84% من 223 مشاركًا على أن للصلاة أثرًا في تركيزهم. هذا رأي المشاركين وليس قياسًا طبيًا.", page: "12 و21" },
+    { t: "الناصية والسجود", s: "مقدمة الرأس والفص الجبهي", at: [0, 1.63, 0.02], d: 0.95, dir: [0.6, 0.22, 1], parts: (p) => p.kind === "brain" && /frontal|orbital|precentral|straight|olfactory/i.test(p.en), text: "الناصية هي مقدمة الرأس، وتوضع على الأرض في السجود خضوعًا لله. وخلفها الفص الجبهي، وله دور في التخطيط واتخاذ القرار.", quote: "﴿نَاصِيَةٍ كَاذِبَةٍ خَاطِئَةٍ﴾ سورة العلق، الآية 16", list: ["التواضع والخضوع لله", "السجود أكثر وضع مريح عند 79% من المشاركين في الاستبيان"], weak: "ربط الآية بوظيفة الفص الجبهي اجتهاد ينقله البحث عن كتاب في الإعجاز العلمي، وليس نتيجة تجربة طبية.", page: "13 و23" },
+    { t: "القلب والأوعية الدموية", s: "الدورة الدموية", iso: true, parts: flow2, text: "ينتقل الجسم في الصلاة بين القيام والركوع والسجود، فيتغير مسار الدم مع كل وضع.", list: ["تنشيط الدورة الدموية", "حركة خفيفة تتكرر خمس مرات في اليوم"], weak: "يذكر البحث أن السجود يزيد تدفق الدم إلى الدماغ وأن الصلاة تقلل أمراض القلب. الجسم ينظم دم الدماغ تلقائيًا، وهذه النتائج تحتاج إلى دراسات أقوى.", page: "14" },
+    { t: "العظام والمفاصل", s: "الجهاز الهيكلي", k: "bone", parts: (p) => /disc|patella|menisc|talus|calcaneus|vertebra|atlas|axis \(|sacrum/i.test(p.en), text: "تتحرك الركبتان والكاحلان والوركان والعمود الفقري في الركوع والسجود والجلوس.", list: ["الحفاظ على مرونة المفاصل", "تقليل التيبّس", "تحريك معظم مفاصل الجسم"], weak: "يذكر البحث الوقاية من هشاشة العظام، وهذا يحتاج إلى دراسات أقوى. ومن عنده ألم في الركبة أو الظهر يصلي على قدر استطاعته.", page: "15" },
+    { t: "المعدة والأمعاء", s: "الجهاز الهضمي", iso: true, at: [0, 1.14, 0.02], d: 1.7, dir: [0.35, 0.06, 1], parts: (p) => /^(esophagus|stomach|small_intestine|large_intestine|appendix|liver|gallbladder|pancreas)$/.test(p.card), text: "يربط البحث بين هدوء النفس في الصلاة وراحة الجهاز الهضمي، لأن التوتر يؤثر في الهضم.", list: ["تخفيف التوتر الذي يزعج المعدة", "الحركة الخفيفة تساعد على الهضم"], weak: "ما يذكره البحث عن تقليل الانتفاخ وعسر الهضم بالصلاة نفسها يحتاج إلى دراسات أقوى.", page: "16" },
+    { t: "الرئتان", s: "الجهاز التنفسي", iso: true, at: [0, 1.29, 0.02], d: 1.45, dir: [0.35, 0.05, 1], parts: (p) => /^(lungs|trachea|bronchi|larynx)$/.test(p.card), text: "التنفس الهادئ المنتظم في الصلاة يساعد على الاسترخاء والخشوع.", list: ["تنفس أهدأ وأكثر انتظامًا", "تقليل التوتر والقلق"], weak: "يذكر البحث زيادة سعة الرئتين، وحركة الصلاة خفيفة، فهذا يحتاج إلى قياس.", page: "17" },
+    { t: "العضلات", s: "الجهاز العضلي", k: "muscle", parts: (p) => /^(quadriceps|gluteus_maximus|hamstrings|calf|rectus_abdominis|triceps|deltoid)$/.test(p.card) || /spinae|longissimus|iliocostalis|multifid/i.test(p.en), text: "القيام والركوع والسجود والنهوض تشغّل عضلات الفخذين والساقين والظهر والبطن والذراعين.", list: ["تحريك عضلات الجسم الكبيرة", "المحافظة على المرونة", "تخفيف الشد العضلي"], weak: "الصلاة حركة خفيفة مفيدة، لكنها لا تغني عن الرياضة.", page: "18" }
+  ];
+  var TOPICS = {
+    wudu: { items: WUDU, lead: "آثار الوضوء على الجسم. اختر خطوة من القائمة، أو اضغط على العضو." },
+    salah: { items: SALAH, lead: "آثار الصلاة على أجهزة الجسم. اختر جهازًا من القائمة." }
+  };
+  var topic = null;
+  var topicAt = -1;
+  function setTopic(k) {
+    if (topic === k) return;
+    topicClose();
+    if (topic) press(topic, false);
+    if (k) {
       if (sel) choose(null);
       if (v.half) act.half();
       if (boom) act.explode();
+      if (head) setHead(0);
       find.value = "";
+      press(k, true);
     }
-    wudu = on;
-    wuduClose();
-    press("wudu", on);
-    body.classList.toggle("wudu", on);
-    if (on) {
+    topic = k;
+    body.classList.toggle("topic", !!k);
+    if (k) {
       go(0);
       home();
     }
-    $("#lead").textContent = on ? "آثار الوضوء على الجسم. اختر خطوة من القائمة، أو اضغط على العضو." : INFO[layer()].text;
+    $("#lead").textContent = k ? TOPICS[k].lead : INFO[layer()].text;
     fill();
   }
-  function wuduClose() {
+  function topicClose() {
     stopCine();
-    if (wuduAt < 0) return;
-    if (WUDU[wuduAt].parts) v.mark(null);
-    wuduAt = -1;
+    if (topicAt < 0) return;
+    if (TOPICS[topic].items[topicAt].parts) {
+      v.mark(null);
+      v.U.uTone.value = 0;
+    }
+    topicAt = -1;
     v.wetTo = 0;
     $("#info").hidden = true;
     $("#browse").hidden = false;
     body.classList.remove("sel");
     shiftView();
   }
-  function wuduShow(i) {
-    const w = WUDU[i], a = $("#info article");
-    wuduClose();
-    wuduAt = i;
+  function topicShow(i) {
+    const w = TOPICS[topic].items[i], a = $("#info article");
+    topicClose();
+    topicAt = i;
     a.textContent = "";
     const el = (t, x, cls, to = a) => {
       const e = document.createElement(t);
@@ -22419,9 +22439,13 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     body.classList.add("sel");
     shiftView();
     if (w.parts) {
-      go(2);
-      v.mark(v.layers.organ.parts.filter((p) => p.count && w.parts(p)), { iso: true });
-      film([0, fitY(), 0], fitDist() * 0.92, [0.35, 0.06, 1], w.t, w.s);
+      const k = w.k || "organ", to = LAYERS.indexOf(k);
+      if (Math.abs(level - to) > 0.01 || goal) go(to);
+      v.mark(v.layers[k].parts.filter((p) => p.count && w.parts(p)), { iso: !!w.iso });
+      v.U.uTone.value = w.iso ? 0 : 0.8;
+      if (!w.iso) v.dimTo = 0.92;
+      if (w.at) film(w.at, w.d / clamp3(v.w / v.h * 1.1, 0.7, 1), w.dir, w.t, w.s);
+      else film([0, fitY(), 0], fitDist() * 0.92, [0.4, 0.06, 1], w.t, w.s);
     } else {
       if (level > 0 || goal) go(0);
       v.U.uWetK.value = w.wet;
@@ -22461,7 +22485,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
   }
   function choose(parts, { g = null, k = null, point = null, fly = true, hidden = false, cine = false } = {}) {
     var _a, _b;
-    if (wudu && (parts == null ? void 0 : parts.length)) setWudu(false);
+    if (topic && (parts == null ? void 0 : parts.length)) setTopic(null);
     stopCine();
     sel = (parts == null ? void 0 : parts.length) ? parts : null;
     group = g;
@@ -22524,8 +22548,8 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     else if (fly) look2((g == null ? void 0 : g.dir) || (p.layer !== layer() ? [0.3, 0.08, 1] : null));
   }
   $("#back").onclick = () => {
-    if (wudu) {
-      wuduClose();
+    if (topic) {
+      topicClose();
       go(0);
       return home();
     }
@@ -22548,10 +22572,11 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
   function tap(x, y) {
     if (body.classList.contains("cine") || head === 3 && v.deep < 1) return;
     const h = v.pick(x, y);
-    if (wudu) {
-      const i = h && h.part.layer === "skin" && level < 0.05 ? wuduPick(h.point) : -1;
-      if (i >= 0 && i !== wuduAt) wuduShow(i);
-      else if (!h && wuduAt >= 0) $("#back").click();
+    if (topic) {
+      const skin = h && h.part.layer === "skin" && level < 0.05;
+      const i = !h ? -1 : topic === "wudu" ? skin ? wuduPick(h.point) : -1 : skin ? h.point[1] > 1.6 && h.point[2] > 0.03 ? 1 : -1 : -1;
+      if (i >= 0 && i !== topicAt) topicShow(i);
+      else if (!h && topicAt >= 0) $("#back").click();
       return;
     }
     if (!h) {
@@ -22582,8 +22607,8 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     if (whole) choose(L.filter((q) => q.card === p.card), { g: G("", p.card), point: h.point, fly: false, cine, hidden: hide });
     else choose([p], { point: h.point, fly: false, cine, hidden: hide });
   }
-  var I = { wudu: '<path d="M12 3.500c3.400 4.200 5.500 7 5.500 10a5.500 5.500 0 0 1-11 0c0-3 2.100-5.800 5.500-10z"/><path d="M9.500 14a2.600 2.600 0 0 0 2.500 2.600"/>', half: '<path d="M12 3v18M12 5a5 5 0 0 0-5 5v9M12 5a5 5 0 0 1 5 5v9" /><path d="M14.5 10h2M14.5 13.500h2.400M14.500 17h2.400"/>', explode: '<path d="M12 9V3M9.500 5.200 12 3l2.500 2.200M12 15v6M9.500 18.800 12 21l2.500-2.200M9 12H3M5.200 9.500 3 12l2.200 2.500M15 12h6M18.800 9.500 21 12l-2.200 2.500"/>', spin: '<path d="M20 12a8 8 0 1 1-2.600-5.900M20 3.500v4.200h-4.200"/>', front: '<circle cx="12" cy="5.500" r="2.700"/><path d="M6.500 21v-5.500a5.500 5.500 0 0 1 11 0V21M10 14h4"/>', back: '<circle cx="12" cy="5.500" r="2.700"/><path d="M6.500 21v-5.500a5.500 5.500 0 0 1 11 0V21M12 12v8"/>', home: '<path d="M4 11l8-7 8 7M6 9.500V20h12V9.500"/>', full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', src: '<circle cx="12" cy="12" r="8.500"/><path d="M12 11v5.500M12 7.600v.1"/>' };
-  var TOOLS = [["wudu", "آثار الوضوء", 1], ["front", "أمام"], ["back", "خلف"], ["spin", "دوران", 1], ["half", "نصفين", 1], ["explode", "تفكيك", 1], ["home", "البداية"], ["full", "ملء الشاشة"], ["src", "المصادر"]];
+  var I = { salah: '<path d="M4.500 20.500h15M6.500 20.500v-6.500h11v6.500M6.500 14c0-3.600 3-4.600 5.500-7.500 2.500 2.900 5.500 3.900 5.500 7.500M12 6.500v-3M10.200 20.500v-2.200a1.800 1.800 0 0 1 3.600 0v2.200"/>', wudu: '<path d="M12 3.500c3.400 4.200 5.500 7 5.500 10a5.500 5.500 0 0 1-11 0c0-3 2.100-5.800 5.500-10z"/><path d="M9.500 14a2.600 2.600 0 0 0 2.500 2.600"/>', half: '<path d="M12 3v18M12 5a5 5 0 0 0-5 5v9M12 5a5 5 0 0 1 5 5v9" /><path d="M14.5 10h2M14.5 13.500h2.400M14.500 17h2.400"/>', explode: '<path d="M12 9V3M9.500 5.200 12 3l2.500 2.200M12 15v6M9.500 18.800 12 21l2.500-2.200M9 12H3M5.200 9.500 3 12l2.200 2.500M15 12h6M18.800 9.500 21 12l-2.200 2.500"/>', spin: '<path d="M20 12a8 8 0 1 1-2.600-5.900M20 3.500v4.200h-4.200"/>', front: '<circle cx="12" cy="5.500" r="2.700"/><path d="M6.500 21v-5.500a5.500 5.500 0 0 1 11 0V21M10 14h4"/>', back: '<circle cx="12" cy="5.500" r="2.700"/><path d="M6.500 21v-5.500a5.500 5.500 0 0 1 11 0V21M12 12v8"/>', home: '<path d="M4 11l8-7 8 7M6 9.500V20h12V9.500"/>', full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', src: '<circle cx="12" cy="12" r="8.500"/><path d="M12 11v5.500M12 7.600v.1"/>' };
+  var TOOLS = [["wudu", "آثار الوضوء", 1], ["salah", "آثار الصلاة", 1], ["front", "أمام"], ["back", "خلف"], ["spin", "دوران", 1], ["half", "نصفين", 1], ["explode", "تفكيك", 1], ["home", "البداية"], ["full", "ملء الشاشة"], ["src", "المصادر"]];
   $("#tools>div").innerHTML = TOOLS.map(([k, t, p]) => `<button id="t-${k}" title="${t}" aria-label="${t}"${p ? ' aria-pressed="false"' : ""}><svg viewBox="0 0 24 24" aria-hidden="true">${I[k]}</svg><span>${t}</span></button>`).join("");
   var press = (k, on) => $("#t-" + k).setAttribute("aria-pressed", on);
   var oneSide = (m) => {
@@ -22604,13 +22629,9 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     v.flyTo([0, fitY() + boom * 0.06, 0], fitDist() * (1 + boom * 0.2), dir, reduce ? 1 : 1300);
   }
   function shiftView() {
-    v.setShift(small() ? 30 : innerWidth > 1180 ? -26 : -40, small() ? innerHeight * (sel || wuduAt >= 0 ? 0.17 : 0.06) : 44);
+    v.setShift(small() ? 30 : innerWidth > 1180 ? -26 : -40, small() ? innerHeight * (sel || topicAt >= 0 ? 0.17 : 0.06) : 44);
   }
-  var act = { wudu: () => {
-    if (wudu) return act.home();
-    if (head) setHead(0);
-    setWudu(true);
-  }, front: () => sel ? look2([0, 0.05, 1]) : head ? flyHead([0, 0.04, 1]) : home([0, 0.04, 1]), back: () => sel ? look2([0, 0.05, -1]) : head ? flyHead([0, 0.04, -1]) : home([0, 0.04, -1]), spin: () => {
+  var act = { wudu: () => topic === "wudu" ? act.home() : setTopic("wudu"), salah: () => topic === "salah" ? act.home() : setTopic("salah"), front: () => sel ? look2([0, 0.05, 1]) : head ? flyHead([0, 0.04, 1]) : home([0, 0.04, 1]), back: () => sel ? look2([0, 0.05, -1]) : head ? flyHead([0, 0.04, -1]) : home([0, 0.04, -1]), spin: () => {
     v.spin = !v.spin;
     press("spin", v.spin);
   }, half: () => {
@@ -22625,7 +22646,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     if (boom && level < 1) go(1);
     if (!sel) home(null);
   }, home: () => {
-    if (wudu) setWudu(false);
+    if (topic) setTopic(null);
     choose(null);
     if (v.half) act.half();
     if (boom) act.explode();
@@ -22648,7 +22669,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
   $("#tools").onclick = (e) => {
     const b = e.target.closest("button");
     if (!b) return;
-    if (wudu && /^t-(half|explode|home)$/.test(b.id)) setWudu(false);
+    if (topic && /^t-(half|explode|home)$/.test(b.id)) setTopic(null);
     act[b.id.slice(2)]();
   };
   $("#srcx").onclick = () => {
@@ -22662,7 +22683,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     if (e.target.tagName === "INPUT") return;
     if (e.key === "Escape") {
       if (!$("#src").hidden) $("#srcx").click();
-      else if (wudu) wuduAt >= 0 ? $("#back").click() : act.home();
+      else if (topic) topicAt >= 0 ? $("#back").click() : act.home();
       else if (sel) {
         choose(null);
         if (head === 3) flyHead();
@@ -22737,7 +22758,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
         v.resize();
         drawPlug();
         shiftView();
-        if (!sel && wuduAt < 0) head ? flyHead() : home();
+        if (!sel && topicAt < 0) head ? flyHead() : home();
       }, 120);
     });
     const tag = $("#tag"), svg = $("#lead2"), line = $("line", svg), dot = $("circle", svg);
@@ -22806,8 +22827,9 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
       }
     };
     requestAnimationFrame(loop);
-    if (location.hash === "#wudu") setTimeout(() => {
-      if (!wudu && !sel && !head) setWudu(true);
+    const first = location.hash.slice(1);
+    if (TOPICS[first]) setTimeout(() => {
+      if (!topic && !sel && !head) setTopic(first);
     }, reduce ? 50 : 5400);
   }
   body.classList.add("wait");
