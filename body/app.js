@@ -20750,7 +20750,18 @@ in vec2 vUv;
   var SKIN = (
     /* glsl */
     `
-uniform sampler2D uMap, uHeight;
+uniform sampler2D uMap, uHeight; uniform float uWet, uWetK;
+// the part of the skin each step of wudu washes
+float washed(vec3 p){
+  float x = abs(p.x); vec3 m = (p-vec3(0.,1.527,.085))/vec3(.034,.022,.05), q = (p-vec3(0.,1.560,.098))/vec3(.023,.032,.036), e = (p-vec3(sign(p.x)*.083,1.586,-.016))/vec3(.017,.042,.028);
+  if(uWetK < 1.5) return 1.-smoothstep(.7,1.15,length(m));
+  if(uWetK < 2.5) return 1.-smoothstep(.7,1.15,length(q));
+  if(uWetK < 3.5) return smoothstep(.000,.022,p.z)*smoothstep(1.488,1.500,p.y)*(1.-smoothstep(1.645,1.660,p.y))*(1.-smoothstep(.066,.074,x));
+  if(uWetK < 4.5) return smoothstep(.155,.175,x)*(1.-smoothstep(1.095,1.125,p.y));
+  if(uWetK < 5.5) return smoothstep(1.600,1.640,p.y - max(0.,p.z)*.35);
+  if(uWetK < 6.5) return 1.-smoothstep(.75,1.15,length(e));
+  return 1.-smoothstep(.085,.110,p.y);
+}
 void main(){
   if(vA.w > 1.5 && n3(vR*42.) < uIso) discard; float d = cut(vR); vec3 n = normalize(vN), ng = n;
   if(!gl_FrontFacing){ float t = fbm(vR*30.); o = vec4(mix(vec3(.34,.10,.07), vec3(.62,.42,.22), smoothstep(.45,.62,t))*(.10+.20*vM.x), 1.); return; }
@@ -20762,12 +20773,15 @@ void main(){
   alb = mix(alb, alb*vec3(1.10,.72,.66), clamp(red,0.,.6));
   float ts = 1./2048.; float h0 = texture(uHeight,vUv).r, hx = texture(uHeight,vUv+vec2(ts,0.)).r-h0, hy = texture(uHeight,vUv+vec2(0.,ts)).r-h0; vec2 gu = vec2(hx,hy)*2048.*.00042; vec2 dh = vec2(dot(gu,dFdx(vUv)), dot(gu,dFdy(vUv)));
   float px = length(fwidth(vR)); float near = 1.-smoothstep(.0006,.0022,px);
+  float wet = uWet > .001 ? washed(vR)*uWet : 0.; vec3 fall = vR + vec3(0.,uTime*.030,0.); if(wet > .001) dh += (grad3(uNoise, fall, vR, 46., .00040) + grad3(uNoise, fall*vec3(1.,.6,1.), vR, 110., .00012))*wet;
   dh += (grad3(uCell, vR, vR, 95., .000040) + grad3(uNoise, vR, vR, 170., .000022))*near; n = lean(n, vP, dh);
   float cell = texture(uCell, vR*95.).r; alb *= 1.-.13*near*smoothstep(.62,.92,cell);
   vec2 fc = vec2(vR.x*1.15, vR.y-1.575); float oily = exp(-dot(fc,fc)*620.)*step(.03,vR.z);
   alb *= mix(vec3(1.), vec3(.74,.60,.52), smoothstep(.66,.80,n3(vR*84.))*smoothstep(.56,.70,n3(vR*13.+.4))*.45);
   Surf s; s.alb = alb; s.n = n; s.ng = ng; s.rough = clamp(.50 - oily*.10 + (n3(vR*60.)-.5)*.22*near + (cell-.5)*.10*near, .3, .75); s.f0 = .032; s.coat = .10+.28*oily; s.coatR = .34; s.ao = vM.x; s.wrap = vec3(.42,.15,.075); s.thin = ear*.65; s.sheen = .10;
+  if(wet > .001){ s.alb *= mix(vec3(1.), vec3(.80,.82,.86), wet); s.rough = mix(s.rough, .34, wet*.8); s.coat = mix(s.coat, .50, wet); s.coatR = mix(s.coatR, .09, wet); }
   vec3 c = shade(s, vP);
+  if(uWet > .001){ float rim = pow(1.-clamp(dot(ng, normalize(uEye-vP)),0.,1.), 2.6), gl = smoothstep(.64,.74,n3(fall*vec3(70.,34.,70.))); c = c*mix(1.-.52*uWet, 1., wet) + wet*vec3(.005,.19,.46)*(.015 + 1.05*rim + .50*gl); }
   float e = 1.-smoothstep(0.,.0075,d); if(e > 0.){ vec3 fat = mix(vec3(.72,.50,.24), vec3(.62,.16,.11), smoothstep(.0035,.006,d))*(.55+.9*n3(vR*90.)); c = mix(c, fat*(.35+.6*max(0.,dot(ng,uKey))), smoothstep(0.,.6,e)); }
 ${FTAIL}}`
   );
@@ -20879,13 +20893,13 @@ void main(){
   var HAIR = (
     /* glsl */
     `
-in vec3 vP; in vec3 vR; in vec3 vT; in float vS; in float vC; flat in float vK; flat in float vRnd; layout(location=0) out vec4 o; uniform float uDim;
+in vec3 vP; in vec3 vR; in vec3 vT; in float vS; in float vC; flat in float vK; flat in float vRnd; layout(location=0) out vec4 o; uniform float uDim, uWet, uWetK;
 void main(){
   cut(vR); vec3 t = normalize(vT), v = normalize(uEye-vP); vec3 col = mix(vec3(.010,.0075,.006), vec3(.034,.021,.014), vRnd*vRnd); if(vK > .5) col *= 1.25; 
   vec3 N = normalize(vR-vec3(0.,1.615,-.012)); float root = vK < .5 ? mix(.35,1.,smoothstep(0.,.7,vS)) : .9; float sh = mix(.35, 1., shadowAt(vP + N*.004, N, .006)); vec3 c = vec3(0.);
   vec3 L[3]; vec3 C[3]; L[0] = uKey; C[0] = vec3(1.,.955,.90)*1.8*sh; L[1] = normalize(vec3(.74,.34,-.58)); C[1] = vec3(.93,.97,1.)*1.5; L[2] = normalize(vec3(-.78,.30,-.55)); C[2] = vec3(1.,.96,.92)*1.2;
   for(int i=0;i<3;i++){ vec3 l = L[i], h = normalize(l+v); float tl = dot(t,l), th = dot(t,h), wr = clamp((dot(N,l)+.35)/1.35,0.,1.); float df = sqrt(max(0.,1.-tl*tl))*wr; float th1 = th+.06+(vRnd-.5)*.10, th2 = th-.10+(vRnd-.5)*.14; float s1 = pow(max(0.,1.-th1*th1), 90.), s2 = pow(max(0.,1.-th2*th2), 18.); c += C[i]*(col*df*1.1 + (vec3(.045)*s1 + col*1.6*s2)*wr); }
-  c += col*vec3(.30,.31,.33); c *= root; float a = vC*mix(1.,.55,smoothstep(.75,1.,vS)); if(vK > .5 && vK < 1.5){ vec3 bn = normalize(vR-vec3(0.,1.545,.015)); a *= .72*smoothstep(-.10,.45,dot(bn,v)); } c = mix(c, c*.4, uDim); o = vec4(c, a); }`
+  c += col*vec3(.30,.31,.33); c *= root; float a = vC*mix(1.,.55,smoothstep(.75,1.,vS)); if(vK > .5 && vK < 1.5){ vec3 bn = normalize(vR-vec3(0.,1.545,.015)); a *= .72*smoothstep(-.10,.45,dot(bn,v)); } c = mix(c, c*.4, uDim); if(uWet > .001){ float hit = uWetK > 4.5 && uWetK < 5.5 && vK < .5 ? 1. : 0.; c = c*mix(1.-.4*uWet, 1., hit) + hit*uWet*vec3(.015,.10,.16)*(.35+1.3*smoothstep(.5,.75,n3(vP*vec3(60.,40.,60.)+vec3(0.,uTime*.9,0.)))); } o = vec4(c, a); }`
   );
   var DEPTHF = (
     /* glsl */
@@ -21238,7 +21252,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
       this.breathing = true;
       this.shift = [0, 0];
       const one = D.skin.m;
-      const U = this.U = { uLo: { value: new V3(...one.lo) }, uSpan: { value: one.span }, uBreath: { value: 0 }, uRag: { value: 1 }, uIso: { value: 1 }, uBeat: { value: 0 }, uExplode: { value: 0 }, uVP: { value: new Matrix4() }, uEye: { value: new V3() }, uKey: { value: new V3(-0.58, 0.5, 0.66).normalize() }, uNoise: { value: noise3(64, "soft") }, uCell: { value: noise3(64, "cell") }, uShadow: { value: null }, uShadowM: { value: new Matrix4() }, uShadowOn: { value: 1 }, uTime: { value: 0 }, uBlink: { value: 0 }, uPxW: { value: 1e-3 }, uDim: { value: 0 }, uPulse: { value: 1 }, uJit: { value: new Vector2() } };
+      const U = this.U = { uLo: { value: new V3(...one.lo) }, uSpan: { value: one.span }, uBreath: { value: 0 }, uRag: { value: 1 }, uWet: { value: 0 }, uWetK: { value: 0 }, uIso: { value: 1 }, uBeat: { value: 0 }, uExplode: { value: 0 }, uVP: { value: new Matrix4() }, uEye: { value: new V3() }, uKey: { value: new V3(-0.58, 0.5, 0.66).normalize() }, uNoise: { value: noise3(64, "soft") }, uCell: { value: noise3(64, "cell") }, uShadow: { value: null }, uShadowM: { value: new Matrix4() }, uShadowOn: { value: 1 }, uTime: { value: 0 }, uBlink: { value: 0 }, uPxW: { value: 1e-3 }, uDim: { value: 0 }, uPulse: { value: 1 }, uJit: { value: new Vector2() } };
       this.scene = new Scene();
       this.scene.matrixWorldAutoUpdate = false;
       this.casters = [];
@@ -21404,6 +21418,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
       U.uBlink.value = this.breathing ? Math.max(0, 1 - Math.abs(b - 0.11) / 0.1) : 0;
       U.uPulse.value = 0.8 + 0.2 * Math.sin(this.time * 3.2);
       U.uExplode.value = this.explode;
+      U.uWet.value += ((this.wetTo || 0) - U.uWet.value) * (1 - Math.exp(-dt * 3.2));
       const q3 = 1 - Math.exp(-dt * 6), hb = this.time % 0.9;
       U.uDim.value += ((this.dimTo || 0) - U.uDim.value) * q3;
       U.uIso.value = this.still ? 1 : Math.min(1, U.uIso.value + dt * 1.3);
@@ -22176,7 +22191,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     body.dataset.layer = k;
     body.style.setProperty("--tone", INFO[k].tone);
     names.querySelectorAll("button").forEach((b, i) => b.setAttribute("aria-current", LAYERS[i] === k));
-    if (!body.classList.contains("wait")) $("#lead").textContent = INFO[k].text;
+    if (!body.classList.contains("wait") && !wudu) $("#lead").textContent = INFO[k].text;
     if (sel && sel[0].layer !== k) choose(null);
     fill();
   }
@@ -22204,10 +22219,12 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     goal = { from: level, to: i, t0: performance.now(), ms: reduce ? 1 : ms || 900 + Math.abs(i - level) * 900 };
   }
   var toLayer = (i) => {
+    if (wudu) setWudu(false);
     if (sel && sel[0].layer !== LAYERS[i]) choose(null);
     go(i);
   };
   var dragTo = (e) => {
+    if (wudu) setWudu(false);
     const r = plug.getBoundingClientRect();
     goal = null;
     if (sel) choose(null);
@@ -22251,7 +22268,8 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
       h += row(t, s, run);
       T.push([t, s]);
     };
-    if (!q && head === 2) {
+    if (!q && wudu) WUDU.forEach((w, i) => put(w.t, w.s, () => wuduShow(i)));
+    else if (!q && head === 2) {
       const seen = /* @__PURE__ */ new Set();
       for (const p of v.layers.muscle.parts) {
         const n = title(p);
@@ -22329,9 +22347,102 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     v.drift = false;
     if (v.fly) v.fly.done = null;
   }
-  function cinema(name, en) {
-    const dir = cineDir(sel), o = oneSide(sel), { c, r } = v.bounds(sel[0].kind === "brain" || Math.min(...o.map((p) => p.c[0])) < 0.012 ? sel : o);
-    const f = Math.tan(v.cam.fov * Math.PI / 360), d = clamp3(r * 1.9 / (f * Math.min(1, v.w / v.h * 1.1)), 0.22, 1.5);
+  // src/wudu.js
+  // The effects of wudu, from the students' research "أثر الوضوء والصلاة على أجهزة وأعضاء جسم الإنسان".
+  // wet: which skin the water covers; at, d, dir: where the camera goes; parts: what to show inside the body.
+  var WUDU = [
+    { t: "المضمضة", s: "الفم والأسنان واللثة", wet: 1, at: [0, 1.53, 0.06], d: 0.5, dir: [0.3, 0.02, 1], text: "يذكر البحث أن المضمضة تنظف الفم وتحميه من الالتهابات.", list: ["تقليل البكتيريا الضارة في الفم", "إزالة بقايا الطعام بين الأسنان", "حماية اللثة من التهيّج والالتهاب"], page: "7" },
+    { t: "الاستنشاق", s: "الأنف", wet: 2, at: [0, 1.56, 0.07], d: 0.48, dir: [0.6, -0.04, 1], text: "الاستنشاق والاستنثار يغسلان مدخل الأنف مما يعلق به.", list: ["إزالة الأتربة العالقة", "تقليل الجراثيم في تجويف الأنف"], quote: "«وبالغ في الاستنشاق إلا أن تكون صائمًا»", page: "8" },
+    { t: "غسل الوجه", s: "بشرة الوجه", wet: 3, at: [0, 1.57, 0.03], d: 0.8, dir: [0.3, 0.03, 1], text: "الوجه مكشوف طوال اليوم، وغسله يزيل ما يتجمع عليه.", list: ["إزالة الأتربة والعرق", "تنظيف الجلد من الدهون التي تفرزها الغدد", "تقليل الميكروبات على سطح الجلد"], page: "8" },
+    { t: "غسل اليدين إلى المرفقين", s: "الكفان والساعدان", wet: 4, at: [0, 0.98, 0], d: 2.5, dir: [0.12, 0.1, 1], text: "اليدان أكثر الأعضاء ملامسة لما حولنا.", list: ["إزالة الأتربة والميكروبات", "إزالة العرق والدهون من سطح الجلد", "تدليك اليدين يساعد على الاسترخاء"], page: "8 و10" },
+    { t: "مسح الرأس", s: "الرأس والشعر", wet: 5, at: [0, 1.62, 0], d: 1.05, dir: [0.55, 0.5, 1], text: "يُمسح الرأس باليدين من مقدمته إلى القفا ثم تُعادان إلى المقدمة، كما ورد في الحديث.", list: ["يربطه البحث بتنشيط «مسارات الطاقة» في الجسم"], weak: "مسارات الطاقة فكرة من الطب البديل، ولا يوجد دليل علمي يثبتها.", page: "9" },
+    { t: "مسح الأذنين", s: "الأذن الخارجية", wet: 6, at: [0.07, 1.586, 0], d: 0.5, dir: [1, 0.05, 0.3], text: "المسح ينظف ظاهر الأذن وثناياها.", list: ["إزالة ما يتجمع على الأذن الخارجية", "يذكر البحث أنه يقلل تراكم الشمع والشعور بالانسداد"], page: "9" },
+    { t: "غسل الرجلين", s: "القدمان وما بين الأصابع", wet: 7, at: [0, 0.07, 0.03], d: 1.15, dir: [0.45, 0.5, 1], text: "غسل القدمين مع التخليل بين الأصابع، حيث يتجمع العرق والدهون.", list: ["تنظيف ما بين الأصابع", "التدليك يعطي شعورًا بالهدوء والاسترخاء"], weak: "يذكر البحث نقاطًا انعكاسية في القدم تؤثر في بقية الأعضاء، وهذا لم يثبت علميًا.", page: "9 و10" },
+    { t: "الأوعية الدموية", s: "أثر داخلي", parts: (p) => p.kind === "artery" || p.kind === "vein" || p.kind === "vessel" || p.card === "heart", text: "ملامسة الماء للجلد تغيّر حرارته، فتتوسع الأوعية القريبة منه أو تنقبض.", list: ["تنشيط الدورة الدموية في الشعيرات الدقيقة", "تحسين تدفق الدم في الأطراف"], weak: "يذكر البحث أيضًا خفض ضغط الدم وتقليل الجلطات، وهذا يحتاج إلى دراسات أقوى.", page: "11" },
+    { t: "الأعصاب", s: "أثر داخلي", parts: (p) => p.kind === "nerve" || /^(brain|cerebellum|brainstem)$/.test(p.card), text: "يربط البحث الوضوء بالجهاز العصبي اللاودي، وهو المسؤول عن تهدئة الجسم.", list: ["الشعور بالاسترخاء وتخفيف التوتر", "زيادة التركيز", "تهدئة الغضب"], weak: "في استبيان البحث وافق 91% من 223 مشاركًا على أن الوضوء يهدئهم. هذا رأي المشاركين وليس قياسًا طبيًا.", page: "10 و11 و22" }
+  ];
+  var wudu = false;
+  var wuduAt = -1;
+  function setWudu(on) {
+    if (wudu === on) return;
+    if (on) {
+      if (sel) choose(null);
+      if (v.half) act.half();
+      if (boom) act.explode();
+      find.value = "";
+    }
+    wudu = on;
+    wuduClose();
+    press("wudu", on);
+    body.classList.toggle("wudu", on);
+    if (on) {
+      go(0);
+      home();
+    }
+    $("#lead").textContent = on ? "آثار الوضوء على الجسم. اختر خطوة من القائمة، أو اضغط على العضو." : INFO[layer()].text;
+    fill();
+  }
+  function wuduClose() {
+    stopCine();
+    if (wuduAt < 0) return;
+    if (WUDU[wuduAt].parts) v.mark(null);
+    wuduAt = -1;
+    v.wetTo = 0;
+    $("#info").hidden = true;
+    $("#browse").hidden = false;
+    body.classList.remove("sel");
+    shiftView();
+  }
+  function wuduShow(i) {
+    const w = WUDU[i], a = $("#info article");
+    wuduClose();
+    wuduAt = i;
+    a.textContent = "";
+    const el = (t, x, cls, to = a) => {
+      const e = document.createElement(t);
+      e.textContent = x;
+      if (cls) e.className = cls;
+      to.append(e);
+      return e;
+    };
+    el("h2", w.t);
+    el("p", w.s, "part");
+    el("p", w.text);
+    const u = el("ul", "");
+    for (const x of w.list) el("li", x, "", u);
+    if (w.quote) el("p", w.quote, "quote");
+    if (w.weak) el("p", w.weak, "weak");
+    el("p", "المصدر: بحث «أثر الوضوء والصلاة على أجهزة وأعضاء جسم الإنسان»، صفحة " + w.page + ".", "fact");
+    a.scrollTop = 0;
+    $("#info").hidden = false;
+    $("#browse").hidden = true;
+    body.classList.add("sel");
+    shiftView();
+    if (w.parts) {
+      go(2);
+      v.mark(v.layers.organ.parts.filter((p) => p.count && w.parts(p)), { iso: true });
+      film([0, fitY(), 0], fitDist() * 0.92, [0.35, 0.06, 1], w.t, w.s);
+    } else {
+      if (level > 0 || goal) go(0);
+      v.U.uWetK.value = w.wet;
+      v.wetTo = 1;
+      film(w.at, w.d / clamp3(v.w / v.h * 1.1, w.wet === 4 ? 0.52 : 0.7, 1), w.dir, w.t, w.s);
+    }
+  }
+  // which step washes the point that was touched
+  function wuduPick([x, y, z]) {
+    x = Math.abs(x);
+    if (y < 0.12) return 6;
+    if (x > 0.165 && y < 1.12) return 3;
+    if (y < 1.49) return -1;
+    if (x > 0.067 && y > 1.545 && y < 1.63) return 5;
+    if (y - Math.max(0, z) * 0.35 > 1.62) return 4;
+    if (z < 0.02) return -1;
+    if (x < 0.032 && y > 1.508 && y < 1.541) return 0;
+    if (x < 0.022 && y >= 1.541 && y < 1.592 && z > 0.08) return 1;
+    return 2;
+  }
+  function film(c, d, dir, name, en) {
     if (reduce) return v.flyTo(c, d, dir, 1);
     $("#cine b").textContent = name;
     $("#cine i").textContent = en;
@@ -22343,8 +22454,14 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
       v.drift = v.time || 1;
     };
   }
+  function cinema(name, en) {
+    const dir = cineDir(sel), o = oneSide(sel), { c, r } = v.bounds(sel[0].kind === "brain" || Math.min(...o.map((p) => p.c[0])) < 0.012 ? sel : o);
+    const f = Math.tan(v.cam.fov * Math.PI / 360), d = clamp3(r * 1.9 / (f * Math.min(1, v.w / v.h * 1.1)), 0.22, 1.5);
+    film(c, d, dir, name, en);
+  }
   function choose(parts, { g = null, k = null, point = null, fly = true, hidden = false, cine = false } = {}) {
     var _a, _b;
+    if (wudu && (parts == null ? void 0 : parts.length)) setWudu(false);
     stopCine();
     sel = (parts == null ? void 0 : parts.length) ? parts : null;
     group = g;
@@ -22407,6 +22524,11 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     else if (fly) look2((g == null ? void 0 : g.dir) || (p.layer !== layer() ? [0.3, 0.08, 1] : null));
   }
   $("#back").onclick = () => {
+    if (wudu) {
+      wuduClose();
+      go(0);
+      return home();
+    }
     choose(null);
     head ? flyHead() : home();
   };
@@ -22426,6 +22548,12 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
   function tap(x, y) {
     if (body.classList.contains("cine") || head === 3 && v.deep < 1) return;
     const h = v.pick(x, y);
+    if (wudu) {
+      const i = h && h.part.layer === "skin" && level < 0.05 ? wuduPick(h.point) : -1;
+      if (i >= 0 && i !== wuduAt) wuduShow(i);
+      else if (!h && wuduAt >= 0) $("#back").click();
+      return;
+    }
     if (!h) {
       if (sel) {
         choose(null);
@@ -22454,8 +22582,8 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     if (whole) choose(L.filter((q) => q.card === p.card), { g: G("", p.card), point: h.point, fly: false, cine, hidden: hide });
     else choose([p], { point: h.point, fly: false, cine, hidden: hide });
   }
-  var I = { half: '<path d="M12 3v18M12 5a5 5 0 0 0-5 5v9M12 5a5 5 0 0 1 5 5v9" /><path d="M14.5 10h2M14.5 13.500h2.400M14.500 17h2.400"/>', explode: '<path d="M12 9V3M9.500 5.200 12 3l2.500 2.200M12 15v6M9.500 18.800 12 21l2.500-2.200M9 12H3M5.200 9.500 3 12l2.200 2.500M15 12h6M18.800 9.500 21 12l-2.200 2.500"/>', spin: '<path d="M20 12a8 8 0 1 1-2.600-5.900M20 3.500v4.200h-4.200"/>', front: '<circle cx="12" cy="5.500" r="2.700"/><path d="M6.500 21v-5.500a5.500 5.500 0 0 1 11 0V21M10 14h4"/>', back: '<circle cx="12" cy="5.500" r="2.700"/><path d="M6.500 21v-5.500a5.500 5.500 0 0 1 11 0V21M12 12v8"/>', home: '<path d="M4 11l8-7 8 7M6 9.500V20h12V9.500"/>', full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', src: '<circle cx="12" cy="12" r="8.500"/><path d="M12 11v5.500M12 7.600v.1"/>' };
-  var TOOLS = [["front", "أمام"], ["back", "خلف"], ["spin", "دوران", 1], ["half", "نصفين", 1], ["explode", "تفكيك", 1], ["home", "البداية"], ["full", "ملء الشاشة"], ["src", "المصادر"]];
+  var I = { wudu: '<path d="M12 3.500c3.400 4.200 5.500 7 5.500 10a5.500 5.500 0 0 1-11 0c0-3 2.100-5.800 5.500-10z"/><path d="M9.500 14a2.600 2.600 0 0 0 2.500 2.600"/>', half: '<path d="M12 3v18M12 5a5 5 0 0 0-5 5v9M12 5a5 5 0 0 1 5 5v9" /><path d="M14.5 10h2M14.5 13.500h2.400M14.500 17h2.400"/>', explode: '<path d="M12 9V3M9.500 5.200 12 3l2.500 2.200M12 15v6M9.500 18.800 12 21l2.500-2.200M9 12H3M5.200 9.500 3 12l2.200 2.500M15 12h6M18.800 9.500 21 12l-2.200 2.500"/>', spin: '<path d="M20 12a8 8 0 1 1-2.600-5.900M20 3.500v4.200h-4.200"/>', front: '<circle cx="12" cy="5.500" r="2.700"/><path d="M6.500 21v-5.500a5.500 5.500 0 0 1 11 0V21M10 14h4"/>', back: '<circle cx="12" cy="5.500" r="2.700"/><path d="M6.500 21v-5.500a5.500 5.500 0 0 1 11 0V21M12 12v8"/>', home: '<path d="M4 11l8-7 8 7M6 9.500V20h12V9.500"/>', full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', src: '<circle cx="12" cy="12" r="8.500"/><path d="M12 11v5.500M12 7.600v.1"/>' };
+  var TOOLS = [["wudu", "آثار الوضوء", 1], ["front", "أمام"], ["back", "خلف"], ["spin", "دوران", 1], ["half", "نصفين", 1], ["explode", "تفكيك", 1], ["home", "البداية"], ["full", "ملء الشاشة"], ["src", "المصادر"]];
   $("#tools>div").innerHTML = TOOLS.map(([k, t, p]) => `<button id="t-${k}" title="${t}" aria-label="${t}"${p ? ' aria-pressed="false"' : ""}><svg viewBox="0 0 24 24" aria-hidden="true">${I[k]}</svg><span>${t}</span></button>`).join("");
   var press = (k, on) => $("#t-" + k).setAttribute("aria-pressed", on);
   var oneSide = (m) => {
@@ -22476,9 +22604,13 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     v.flyTo([0, fitY() + boom * 0.06, 0], fitDist() * (1 + boom * 0.2), dir, reduce ? 1 : 1300);
   }
   function shiftView() {
-    v.setShift(small() ? 30 : innerWidth > 1180 ? -26 : -40, small() ? innerHeight * (sel ? 0.17 : 0.06) : 44);
+    v.setShift(small() ? 30 : innerWidth > 1180 ? -26 : -40, small() ? innerHeight * (sel || wuduAt >= 0 ? 0.17 : 0.06) : 44);
   }
-  var act = { front: () => sel ? look2([0, 0.05, 1]) : head ? flyHead([0, 0.04, 1]) : home([0, 0.04, 1]), back: () => sel ? look2([0, 0.05, -1]) : head ? flyHead([0, 0.04, -1]) : home([0, 0.04, -1]), spin: () => {
+  var act = { wudu: () => {
+    if (wudu) return act.home();
+    if (head) setHead(0);
+    setWudu(true);
+  }, front: () => sel ? look2([0, 0.05, 1]) : head ? flyHead([0, 0.04, 1]) : home([0, 0.04, 1]), back: () => sel ? look2([0, 0.05, -1]) : head ? flyHead([0, 0.04, -1]) : home([0, 0.04, -1]), spin: () => {
     v.spin = !v.spin;
     press("spin", v.spin);
   }, half: () => {
@@ -22493,6 +22625,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     if (boom && level < 1) go(1);
     if (!sel) home(null);
   }, home: () => {
+    if (wudu) setWudu(false);
     choose(null);
     if (v.half) act.half();
     if (boom) act.explode();
@@ -22514,7 +22647,9 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
   } };
   $("#tools").onclick = (e) => {
     const b = e.target.closest("button");
-    if (b) act[b.id.slice(2)]();
+    if (!b) return;
+    if (wudu && /^t-(half|explode|home)$/.test(b.id)) setWudu(false);
+    act[b.id.slice(2)]();
   };
   $("#srcx").onclick = () => {
     $("#src").hidden = true;
@@ -22527,6 +22662,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
     if (e.target.tagName === "INPUT") return;
     if (e.key === "Escape") {
       if (!$("#src").hidden) $("#srcx").click();
+      else if (wudu) wuduAt >= 0 ? $("#back").click() : act.home();
       else if (sel) {
         choose(null);
         if (head === 3) flyHead();
@@ -22601,7 +22737,7 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
         v.resize();
         drawPlug();
         shiftView();
-        if (!sel) head ? flyHead() : home();
+        if (!sel && wuduAt < 0) head ? flyHead() : home();
       }, 120);
     });
     const tag = $("#tag"), svg = $("#lead2"), line = $("line", svg), dot = $("circle", svg);
@@ -22670,6 +22806,9 @@ void main(){ vec3 p = vP; float r = length(p.xz-vec2(0.,.05)); float sh = shadow
       }
     };
     requestAnimationFrame(loop);
+    if (location.hash === "#wudu") setTimeout(() => {
+      if (!wudu && !sel && !head) setWudu(true);
+    }, reduce ? 50 : 5400);
   }
   body.classList.add("wait");
   start().catch((e) => {
